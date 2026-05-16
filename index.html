@@ -1,0 +1,2081 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>GestiónPro - Estudio Contable</title>
+  
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+  
+  <script type="text/babel">
+import { useState, useRef } from "react";
+
+const USUARIOS = [
+  { nombre: "Anto",    rol: "socia",        color: "#DB2777", emoji: "👩‍💼", descripcion: "Socia / Supervisora" },
+  { nombre: "Lau",     rol: "socia",        color: "#7C3AED", emoji: "👩‍💼", descripcion: "Socia / Supervisora" },
+  { nombre: "Ernesto", rol: "colaborador",  color: "#0891B2", emoji: "👨‍💻", descripcion: "Colaborador" },
+  { nombre: "Jesi",    rol: "colaborador",  color: "#16A34A", emoji: "👩‍💻", descripcion: "Colaboradora" },
+];
+const EQUIPO    = USUARIOS.map(u => u.nombre);
+const ESTADOS   = ["Pendiente", "En proceso", "Finalizado"];
+const PRIORIDADES = ["Urgente", "Alta", "Media", "Baja"];
+const TEMAS     = ["IVA","IIBB Local","Municipalidad","Ganancias","Autónomos","Laboral","Contabilidad","Administrativo","Balance","Honorarios","Convenio","Facturación","Otro"];
+const SUBTEMAS  = ["DDJJ","Boleta","VEP","SIIC","Carga Comp.","Conciliación","Exención","Sueldos","Alta","Baja","ART","SVO","Legajos","Plan de Pagos","Facturación","Otro"];
+const CONDICIONES = ["Responsable Inscripto","Monotributista","Sujeto Exento","Consumidor Final","No Responsable"];
+const HORAS     = ["08:00","08:30","09:00","09:30","10:00","10:30","11:00","11:30","12:00","12:30","13:00","13:30","14:00","14:30","15:00","15:30","16:00","16:30","17:00","17:30","18:00","18:30","19:00"];
+const DIAS_SEMANA = ["Lunes","Martes","Miércoles","Jueves","Viernes"];
+// ─── CONFIGURACIÓN DE API ─────────────────────────────────────────────────────
+const API_URL = 'https://gestionpro-backend.onrender.com/api';
+
+// Helper para hacer requests con autenticación
+async function fetchAPI(endpoint, options = {}) {
+  const token = localStorage.getItem('gestionpro_token');
+  const headers = {
+    'Content-Type': 'application/json',
+    ...(token && { 'Authorization': `Bearer ${token}` }),
+    ...options.headers
+  };
+  
+  const response = await fetch(`${API_URL}${endpoint}`, {
+    ...options,
+    headers
+  });
+  
+  if (response.status === 401) {
+    // Token expirado o inválido
+    localStorage.removeItem('gestionpro_token');
+    localStorage.removeItem('gestionpro_usuario');
+    window.location.reload();
+    return null;
+  }
+  
+  return response;
+}
+
+const MESES_LABEL = ["Enero","Febrero","Marzo","Abril","Mayo","Junio","Julio","Agosto","Septiembre","Octubre","Noviembre","Diciembre"];
+
+// ─── IMPUESTOS DISPONIBLES POR CLIENTE ───────────────────────────────────────────
+const IMPUESTOS_DISPONIBLES = [
+  { key:"iva",        label:"IVA",                 icon:"📄" },
+  { key:"iibb",       label:"IIBB Local",           icon:"📋" },
+  { key:"convenio",   label:"Conv. Multilateral",   icon:"🔄" },
+  { key:"autonomos",  label:"Autónomos",            icon:"👤" },
+  { key:"municipalidad",label:"Municipalidad",      icon:"🏛️" },
+  { key:"laboral",    label:"Laboral / F931",       icon:"👥" },
+  { key:"sicore",     label:"SICORE",               icon:"🏦" },
+  { key:"monotributo",label:"Monotributo",          icon:"📝" },
+  { key:"ganancias",  label:"Ganancias DDJJ",       icon:"💰" },
+];
+// ─── TABLA DE VENCIMIENTOS POR TERMINACIÓN DE CUIT ───────────────────────────────
+// Formato: { "YYYYMM": { impuesto_key: { "0".."9": "YYYY-MM-DD" } } }
+// Precargado con abril 2026. Se puede editar mes a mes desde la sección Vencimientos.
+const VENCIMIENTOS_DEFAULT = {
+  "202604": {
+    autonomos:    {"0":"2026-04-06","1":"2026-04-06","2":"2026-04-06","3":"2026-04-06","4":"2026-04-07","5":"2026-04-07","6":"2026-04-07","7":"2026-04-08","8":"2026-04-08","9":"2026-04-08"},
+    iibb:         {"0":"2026-04-16","1":"2026-04-16","2":"2026-04-16","3":"2026-04-16","4":"2026-04-16","5":"2026-04-17","6":"2026-04-17","7":"2026-04-17","8":"2026-04-17","9":"2026-04-17"},
+    convenio:     {"0":"2026-04-15","1":"2026-04-15","2":"2026-04-15","3":"2026-04-16","4":"2026-04-16","5":"2026-04-16","6":"2026-04-16","7":"2026-04-17","8":"2026-04-17","9":"2026-04-17"},
+    municipalidad:{"0":"2026-04-15","1":"2026-04-15","2":"2026-04-15","3":"2026-04-15","4":"2026-04-15","5":"2026-04-15","6":"2026-04-15","7":"2026-04-15","8":"2026-04-15","9":"2026-04-15"},
+    iva:          {"0":"2026-04-20","1":"2026-04-20","2":"2026-04-21","3":"2026-04-21","4":"2026-04-22","5":"2026-04-22","6":"2026-04-23","7":"2026-04-23","8":"2026-04-24","9":"2026-04-24"},
+  },
+  "202605": {
+    autonomos:    {"0":"2026-05-05","1":"2026-05-05","2":"2026-05-05","3":"2026-05-05","4":"2026-05-05","5":"2026-05-05","6":"2026-05-05","7":"2026-05-05","8":"2026-05-05","9":"2026-05-05"},
+    iibb:         {"0":"2026-05-18","1":"2026-05-18","2":"2026-05-18","3":"2026-05-18","4":"2026-05-18","5":"2026-05-19","6":"2026-05-19","7":"2026-05-19","8":"2026-05-19","9":"2026-05-19"},
+    convenio:     {"0":"2026-05-15","1":"2026-05-15","2":"2026-05-15","3":"2026-05-18","4":"2026-05-18","5":"2026-05-18","6":"2026-05-18","7":"2026-05-19","8":"2026-05-19","9":"2026-05-19"},
+    municipalidad:{"0":"2026-05-20","1":"2026-05-20","2":"2026-05-20","3":"2026-05-20","4":"2026-05-20","5":"2026-05-20","6":"2026-05-20","7":"2026-05-20","8":"2026-05-20","9":"2026-05-20"},
+    iva:          {"0":"2026-05-18","1":"2026-05-18","2":"2026-05-19","3":"2026-05-19","4":"2026-05-20","5":"2026-05-20","6":"2026-05-21","7":"2026-05-21","8":"2026-05-22","9":"2026-05-22"},
+  },
+};
+
+// Helper: obtiene la terminación del CUIT (último dígito antes del verificador)
+function terminacionCuit(cuit) {
+  if(!cuit) return null;
+  // La terminación del CUIT es simplemente el ÚLTIMO DÍGITO del CUIT completo
+  // Ej: 27-34990652-5 → sin guiones: 27349906525 → terminación: 5
+  // Ej: 20-22775839-3 → sin guiones: 20227758393 → terminación: 3
+  const limpio = String(cuit).trim().replace(/-/g,"").replace(/\s/g,"");
+  if(limpio.length === 11 && /^\d+$/.test(limpio)) {
+    return limpio.slice(-1); // último dígito del CUIT completo
+  }
+  console.warn("CUIT con formato inesperado:", cuit);
+  return null;
+}
+
+// Helper: dado un cliente, un impuesto y un periodo, devuelve la fecha de vencimiento de presentación
+function vencimientoPresent(vencimientos, cliente, impKey, periodo) {
+  const tabla = vencimientos[periodo]?.[impKey];
+  if(!tabla) return null;
+  const term = terminacionCuit(cliente.cuit);
+  return term ? tabla[term] : null;
+}
+
+
+
+const clientesIniciales = [
+  {
+    id:1, nombre:"ALVAREZ ROMINA BELEN", condicionFiscal:"Responsable Inscripto", representanteLegal:"Romina Belén Alvarez",
+    encargado:"Jesi", supervisor:"Lau", altaComoCliente:"", domicilio:"", cuit:"27-34990652-5",
+    dfeArca:"", dfeRentas:"", telefono:"", email:"", cierreEjercicio:"Diciembre",
+    actividadPrincipal:"Farmacia", actividadSecundaria:"",
+    autonomos:"No", autonomosObs:"No corresponde", tratamientoIVA:"RI - Mensual", tratamientoIIBB:"Local SIIC",
+    municipalidad:"Sí", municipalidadDetalle:"Colonia Tirolesa", laboral:"No", sicore:"No", certPyme:"No",
+    comprobantes:"FC A", metodosPago:"", usaSistemaGestion:"No",
+    impuestosHabilitados:["iva","iibb","municipalidad"],
+    proyeccion:{ ingresoNeto:0,egresoNeto:0,iibb:0,municipalidad:0,sueldos:0,gananciaNeta:0,alicuota35:0 },
+    particularidades:"Farmacia: droguería exento IVA 0%, cosméticos 21%.", blogNotas:"", adeuda:0,
+    periodos:{}, planPagos:[], liquidaciones:[],
+    tareas:[
+      { id:1, tema:"IVA", subtema:"DDJJ", encargado:"Jesi", prioridad:"Alta", estado:"Pendiente", fechaInicio:"2026-04-01", fechaFin:"2026-04-22", descripcion:"Presentación IVA marzo 2026", agendado:null, alerta:true, tiempoEstimado:45 },
+      { id:2, tema:"IIBB Local", subtema:"DDJJ", encargado:"Jesi", prioridad:"Alta", estado:"Pendiente", fechaInicio:"2026-04-01", fechaFin:"2026-04-17", descripcion:"IIBB Local Córdoba marzo 2026", agendado:null, alerta:true, tiempoEstimado:30 },
+      { id:3, tema:"Municipalidad", subtema:"DDJJ", encargado:"Jesi", prioridad:"Media", estado:"Pendiente", fechaInicio:"2026-04-01", fechaFin:"2026-04-20", descripcion:"DDJJ Municipalidad Colonia Tirolesa", agendado:null, alerta:false, tiempoEstimado:20 },
+    ],
+  },
+  {
+    id:2, nombre:"LUCHETTI ALEJANDRO", condicionFiscal:"Responsable Inscripto", representanteLegal:"Alejandro Humberto Luchetti",
+    encargado:"Jesi", supervisor:"Lau", altaComoCliente:"", domicilio:"", cuit:"20-22775839-3",
+    dfeArca:"", dfeRentas:"", telefono:"", email:"", cierreEjercicio:"Diciembre",
+    actividadPrincipal:"Transporte de carga (camionero)", actividadSecundaria:"",
+    autonomos:"Sí", autonomosObs:"", tratamientoIVA:"RI - Mensual", tratamientoIIBB:"Local SIIC",
+    municipalidad:"No", municipalidadDetalle:"", laboral:"No", sicore:"No", certPyme:"No",
+    comprobantes:"FC A / Líquido producto", metodosPago:"Red Link", usaSistemaGestion:"No",
+    impuestosHabilitados:["autonomos","iva","iibb"],
+    proyeccion:{ ingresoNeto:0,egresoNeto:0,iibb:0,municipalidad:0,sueldos:0,gananciaNeta:0,alicuota35:0 },
+    particularidades:"OJO: en IIBB tomar IVA ventas. Suele tener comprobantes de líquido producto de viajes de camión. Si tienen CAI van manual — traer físicos.", blogNotas:"", adeuda:0,
+    periodos:{}, planPagos:[], liquidaciones:[],
+    tareas:[
+      { id:1, tema:"Autónomos", subtema:"VEP", encargado:"Jesi", prioridad:"Alta", estado:"Pendiente", fechaInicio:"2026-04-01", fechaFin:"2026-04-06", descripcion:"VEP Autónomos — terminación 3", agendado:null, alerta:true, tiempoEstimado:15 },
+      { id:2, tema:"IVA", subtema:"DDJJ", encargado:"Jesi", prioridad:"Alta", estado:"Pendiente", fechaInicio:"2026-04-01", fechaFin:"2026-04-21", descripcion:"Presentación IVA — verificar comprobantes líquido producto", agendado:null, alerta:true, tiempoEstimado:60 },
+    ],
+  },
+];
+
+// ─── UTILS ───────────────────────────────────────────────────────────────────────
+function diasHasta(fecha) {
+  if (!fecha) return null;
+  const hoy = new Date(); hoy.setHours(0,0,0,0);
+  const f = new Date(fecha); f.setHours(0,0,0,0);
+  return Math.ceil((f - hoy) / 86400000);
+}
+function formatMes(p)      { return `${MESES_LABEL[parseInt(p.slice(4))-1]} ${p.slice(0,4)}`; }
+function formatPeriodo(p)  { const m=["Ene","Feb","Mar","Abr","May","Jun","Jul","Ago","Sep","Oct","Nov","Dic"]; return `${m[parseInt(p.slice(4))-1]} ${p.slice(0,4)}`; }
+function getLunes(offset=0){ const hoy=new Date(); const dia=hoy.getDay(); const diff=dia===0?-6:1-dia; const l=new Date(hoy); l.setDate(hoy.getDate()+diff+offset*7); return l; }
+function fechaDia(lunes,idx){ const f=new Date(lunes); f.setDate(lunes.getDate()+idx); return f.toLocaleDateString("es-AR",{day:"2-digit",month:"2-digit"}); }
+function moneda(n)         { return `$${Number(n||0).toLocaleString("es-AR")}`; }
+function getUserColor(n)   { return USUARIOS.find(u=>u.nombre===n)?.color||"#6B7280"; }
+function getUserEmoji(n)   { return USUARIOS.find(u=>u.nombre===n)?.emoji||"👤"; }
+function esSocia(nombre)   { return USUARIOS.find(u=>u.nombre===nombre)?.rol==="socia"; }
+
+const COL = {
+  Urgente:{ bg:"#FEE2E2", text:"#991B1B", border:"#EF4444" },
+  Alta:   { bg:"#FEF3C7", text:"#92400E", border:"#F59E0B" },
+  Media:  { bg:"#E0F2FE", text:"#075985", border:"#38BDF8" },
+  Baja:   { bg:"#F0FDF4", text:"#166534", border:"#4ADE80" },
+};
+const ESTADO_COL = {
+  Pendiente:   { bg:"#F3F4F6", text:"#374151" },
+  "En proceso":{ bg:"#DBEAFE", text:"#1D4ED8" },
+  Finalizado:  { bg:"#D1FAE5", text:"#065F46" },
+};
+
+// ─── COMPONENTES BASE ────────────────────────────────────────────────────────────
+function Badge({ label, color, bg, size=11 }) {
+  return <span style={{ background:bg, color, fontSize:size, padding:"2px 9px", borderRadius:20, fontWeight:600, whiteSpace:"nowrap" }}>{label}</span>;
+}
+function Avatar({ nombre, size=32 }) {
+  return (
+    <div title={nombre} style={{ width:size, height:size, borderRadius:"50%", background:getUserColor(nombre), color:"#FFF", display:"flex", alignItems:"center", justifyContent:"center", fontSize:size*0.42, fontWeight:700, flexShrink:0, border:"2px solid white", boxShadow:"0 1px 4px rgba(0,0,0,0.15)" }}>
+      {getUserEmoji(nombre)}
+    </div>
+  );
+}
+function InfoCard({ titulo, children }) {
+  return (
+    <div style={{ background:"#FFF", border:"1px solid #E5E7EB", borderRadius:10, padding:"16px 20px" }}>
+      <div style={{ fontSize:11, fontWeight:700, letterSpacing:2, color:"#9CA3AF", textTransform:"uppercase", marginBottom:12 }}>{titulo}</div>
+      {children}
+    </div>
+  );
+}
+function CampoEditable({ label, value, onChange, editando, opciones, tipo="text" }) {
+  return (
+    <div style={{ display:"flex", gap:8, marginBottom:8, alignItems:"center", fontSize:13 }}>
+      <span style={{ color:"#9CA3AF", minWidth:130, flexShrink:0 }}>{label}:</span>
+      {editando
+        ? opciones
+          ? <select value={value||""} onChange={e=>onChange(e.target.value)} style={{...iSt,padding:"3px 8px"}}>{opciones.map(o=><option key={o}>{o}</option>)}</select>
+          : <input type={tipo} value={value||""} onChange={e=>onChange(e.target.value)} style={{...iSt,padding:"3px 8px",flex:1}}/>
+        : <span style={{ color:value?"#1C2833":"#D1D5DB", fontStyle:value?"normal":"italic" }}>{value||"Sin datos"}</span>
+      }
+    </div>
+  );
+}
+
+// ─── PANTALLA LOGIN ───────────────────────────────────────────────────────────────
+function PantallaLogin({ onLogin }) {
+  return (
+    <div style={{ minHeight:"100vh", background:"linear-gradient(135deg,#1C2833 0%,#2E4057 100%)", display:"flex", alignItems:"center", justifyContent:"center", fontFamily:"'Trebuchet MS',sans-serif" }}>
+      <div style={{ textAlign:"center" }}>
+        <div style={{ marginBottom:32 }}>
+          <div style={{ fontSize:11, letterSpacing:4, color:"#9CA3AF", textTransform:"uppercase", marginBottom:8 }}>Estudio Contable</div>
+          <div style={{ fontSize:36, fontWeight:900, color:"#FFF" }}>GestiónPro</div>
+          <div style={{ fontSize:14, color:"#9CA3AF", marginTop:8 }}>¿Quién sos?</div>
+        </div>
+        <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:16, maxWidth:420 }}>
+          {USUARIOS.map(u=>(
+            <button key={u.nombre} onClick={()=>onLogin(u.nombre)}
+              style={{ background:"rgba(255,255,255,0.08)", border:`2px solid ${u.color}`, borderRadius:16, padding:"28px 20px", cursor:"pointer", color:"#FFF", transition:"all 0.2s" }}
+              onMouseEnter={e=>{ e.currentTarget.style.background=u.color; e.currentTarget.style.transform="translateY(-4px)"; e.currentTarget.style.boxShadow=`0 12px 32px ${u.color}55`; }}
+              onMouseLeave={e=>{ e.currentTarget.style.background="rgba(255,255,255,0.08)"; e.currentTarget.style.transform="none"; e.currentTarget.style.boxShadow="none"; }}>
+              <div style={{ fontSize:44, marginBottom:10 }}>{u.emoji}</div>
+              <div style={{ fontSize:18, fontWeight:800 }}>{u.nombre}</div>
+              <div style={{ fontSize:11, color:"#9CA3AF", marginTop:4 }}>{u.descripcion}</div>
+              {u.rol==="socia"&&<div style={{ marginTop:8, background:`${u.color}33`, color:u.color, fontSize:10, padding:"2px 10px", borderRadius:20, fontWeight:700, display:"inline-block" }}>Vista completa</div>}
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ─── PANEL DE ALERTAS ─────────────────────────────────────────────────────────────
+function PanelAlertas({ clientes, setClientes, usuarioActual, onIrACliente, vencimientos={} }) {
+  const socia = esSocia(usuarioActual);
+  const [vistaEquipo, setVistaEquipo] = useState(usuarioActual);
+  const [copiados, setCopiados] = useState({});
+
+  function generarAlertas(filtro) {
+    const alertas = [];
+    clientes.forEach(c => {
+      c.tareas.forEach(t => {
+        if (t.estado==="Finalizado") return;
+        if (filtro!=="Todos" && t.encargado!==filtro) return;
+        const d = diasHasta(t.fechaFin);
+        if (d!==null && d<=5) alertas.push({ id:`t-${c.id}-${t.id}`, tipo:"tarea", clienteId:c.id, tareaId:t.id, cliente:c.nombre, titulo:`${t.tema}${t.subtema?` · ${t.subtema}`:""}`, descripcion:t.descripcion, encargado:t.encargado, prioridad:t.prioridad, fecha:t.fechaFin, dias:d });
+      });
+      (c.liquidaciones||[]).forEach(liq => {
+        liq.items.forEach((it,idx) => {
+          if (filtro!=="Todos" && c.encargado!==filtro) return;
+          const d = diasHasta(it.vencimiento);
+          if (d!==null && d<=(liq.recordarDiasAntes||5)) alertas.push({ id:`v-${c.id}-${liq.id}-${idx}`, tipo:"vencimiento", clienteId:c.id, cliente:c.nombre, titulo:`Vence ${it.impuesto} ${formatMes(liq.periodo)}`, descripcion:`${it.resultado==="pagar"?"A pagar":"Saldo a favor"}: ${moneda(it.importe)}`, encargado:c.encargado, prioridad:d<=1?"Urgente":d<=3?"Alta":"Media", fecha:it.vencimiento, dias:d, liqPeriodo:liq.periodo, impuesto:it.impuesto, importe:it.importe, resultado:it.resultado });
+        });
+      });
+      c.planPagos.forEach((p,idx) => {
+        if (filtro!=="Todos" && c.encargado!==filtro) return;
+        const d = diasHasta(p.vencimiento);
+        if (d!==null && d<=5) alertas.push({ id:`c-${c.id}-${idx}`, tipo:"cuota", clienteId:c.id, cliente:c.nombre, titulo:`Cuota ${p.nroCuota}/${p.cantCuotas} · ${p.concepto}`, descripcion:moneda(p.monto), encargado:c.encargado, prioridad:d<=1?"Urgente":"Alta", fecha:p.vencimiento, dias:d });
+      });
+    });
+    // Agregar alertas de vencimientos de presentación
+    const hoy_ = new Date(); hoy_.setHours(0,0,0,0);
+    const periodoActual_ = `${hoy_.getFullYear()}${String(hoy_.getMonth()+1).padStart(2,"0")}`;
+    const tablaBase_ = VENCIMIENTOS_DEFAULT[periodoActual_]||{};
+    const tablaEdit_ = vencimientos[periodoActual_]||{};
+    clientes.forEach(c=>{
+      if(filtro!=="Todos"&&c.encargado!==filtro) return;
+      const term = terminacionCuit(c.cuit);
+      if(!term) return;
+      (c.impuestosHabilitados||[]).forEach(impKey=>{
+        const fecha = tablaEdit_[impKey]?.[term] ?? tablaBase_[impKey]?.[term];
+        if(!fecha) return;
+        const d = diasHasta(fecha);
+        if(d!==null && d<=5) {
+          const imp = IMPUESTOS_DISPONIBLES.find(i=>i.key===impKey);
+          alertas.push({
+            id:`pres-${c.id}-${impKey}`,
+            tipo:"presentacion",
+            clienteId:c.id,
+            cliente:c.nombre,
+            titulo:`${imp?.icon||""} ${imp?.label||impKey} — vencimiento presentación`,
+            descripcion:`Term. CUIT ${term} · Vence: ${fecha}`,
+            encargado:c.encargado,
+            prioridad:d<=1?"Urgente":d<=3?"Alta":"Media",
+            fecha,
+            dias:d,
+          });
+        }
+      });
+    });
+    return alertas.sort((a,b)=>a.dias-b.dias);
+  }
+
+  function generarMsgRecordatorio(a) {
+    let msg = `📅 *RECORDATORIO DE VENCIMIENTO*\n\n`;
+    msg += `👤 *${a.cliente}*\n`;
+    msg += `▸ ${a.titulo}\n`;
+    msg += `▸ ${a.descripcion}\n`;
+    msg += `📅 Vence: *${a.fecha}*\n`;
+    msg += a.dias===0 ? `⚠️ *¡VENCE HOY!*\n` : a.dias<0 ? `❌ *Venció hace ${Math.abs(a.dias)} días*\n` : `⏰ Faltan *${a.dias} días*\n`;
+    msg += `\nQuedamos a disposición. Saludos! 🤝`;
+    return msg;
+  }
+
+  async function copiarRecordatorio(a) {
+    try {
+      await navigator.clipboard.writeText(generarMsgRecordatorio(a));
+      setCopiados(prev=>({...prev,[a.id]:true}));
+      setTimeout(()=>setCopiados(prev=>({...prev,[a.id]:false})),2500);
+    } catch { alert(generarMsgRecordatorio(a)); }
+  }
+
+  function marcarRealizado(a) {
+    setClientes(prev=>prev.map(c=>c.id!==a.clienteId?c:{...c,tareas:c.tareas.map(t=>t.id!==a.tareaId?t:{...t,estado:"Finalizado"})}));
+  }
+
+  const alertasMias   = generarAlertas(usuarioActual);
+  const alertasVista  = socia ? generarAlertas(vistaEquipo) : alertasMias;
+
+  const RenderAlerta = ({a}) => {
+    const col = COL[a.prioridad]||COL.Media;
+    const labelDias = a.dias===0?"⚠️ HOY":a.dias<0?`Venció hace ${Math.abs(a.dias)}d`:`en ${a.dias}d`;
+    return (
+      <div style={{ background:"#FFF", border:`1px solid ${col.border}`, borderLeft:`5px solid ${col.border}`, borderRadius:10, padding:"14px 18px", marginBottom:10, display:"flex", gap:14, alignItems:"flex-start", flexWrap:"wrap" }}>
+        <div style={{ flex:1, minWidth:200 }}>
+          <div style={{ display:"flex", gap:8, alignItems:"center", marginBottom:4, flexWrap:"wrap" }}>
+            <span style={{ fontWeight:700, fontSize:14, color:"#1C2833" }}>{a.cliente}</span>
+            <Badge label={a.prioridad} color={col.text} bg={col.bg}/>
+            <Badge label={labelDias} color={a.dias<=0?"#991B1B":a.dias<=2?"#92400E":"#075985"} bg={a.dias<=0?"#FEE2E2":a.dias<=2?"#FEF3C7":"#E0F2FE"}/>
+          </div>
+          <div style={{ fontSize:13, fontWeight:600, color:"#374151" }}>{a.titulo}</div>
+          {a.descripcion&&<div style={{ fontSize:12, color:"#6B7280", marginTop:2 }}>{a.descripcion}</div>}
+          <div style={{ fontSize:11, color:"#9CA3AF", marginTop:4, display:"flex", gap:8, alignItems:"center" }}>
+            <Avatar nombre={a.encargado} size={16}/> {a.encargado} · 📅 {a.fecha}
+          </div>
+        </div>
+        <div style={{ display:"flex", flexDirection:"column", gap:6 }}>
+          <button onClick={()=>onIrACliente(a.clienteId)} style={{...bSec,fontSize:11,padding:"5px 10px"}}>Ver cliente</button>
+          <button onClick={()=>copiarRecordatorio(a)} style={{ background:"#25D366",color:"#FFF",border:"none",borderRadius:6,padding:"5px 10px",fontSize:11,cursor:"pointer",fontFamily:"inherit" }}>
+            {copiados[a.id]?"✓ Copiado!":"💬 Copiar recordatorio"}
+          </button>
+          {a.tipo==="tarea"&&<button onClick={()=>marcarRealizado(a)} style={{...bPrim,fontSize:11,padding:"5px 10px"}}>✓ Realizado</button>}
+        </div>
+      </div>
+    );
+  };
+
+  return (
+    <div style={{ padding:28 }}>
+      <div style={{ display:"flex", alignItems:"center", gap:12, marginBottom:20 }}>
+        <Avatar nombre={usuarioActual} size={40}/>
+        <div>
+          <h2 style={{ margin:0, fontSize:20, color:"#1C2833" }}>Mis alertas · {usuarioActual}</h2>
+          <div style={{ fontSize:12, color:"#6B7280" }}>Tareas y vencimientos que requieren tu atención</div>
+        </div>
+        <div style={{ marginLeft:"auto", background:alertasMias.length>0?"#FEE2E2":"#D1FAE5", color:alertasMias.length>0?"#991B1B":"#065F46", borderRadius:20, padding:"4px 16px", fontWeight:700, fontSize:15 }}>
+          {alertasMias.length} alerta{alertasMias.length!==1?"s":""}
+        </div>
+      </div>
+
+      {alertasMias.length===0
+        ? <div style={{ background:"#F0FDF4",border:"1px solid #BBF7D0",borderRadius:10,padding:32,textAlign:"center",marginBottom:32 }}>
+            <div style={{ fontSize:32,marginBottom:8 }}>✅</div>
+            <div style={{ color:"#065F46",fontWeight:600 }}>¡Todo al día! Sin alertas pendientes.</div>
+          </div>
+        : <div style={{ marginBottom:32 }}>{alertasMias.map(a=><RenderAlerta key={a.id} a={a}/>)}</div>
+      }
+
+      {socia&&(
+        <div style={{ borderTop:"2px solid #E5E7EB", paddingTop:28 }}>
+          <h3 style={{ margin:"0 0 4px", fontSize:18, color:"#1C2833" }}>Vista del equipo</h3>
+          <div style={{ fontSize:12,color:"#6B7280",marginBottom:16 }}>Acceso completo como socia</div>
+          <div style={{ display:"flex", gap:8, flexWrap:"wrap", marginBottom:20 }}>
+            {["Todos",...EQUIPO].map(e=>(
+              <button key={e} onClick={()=>setVistaEquipo(e)} style={{ padding:"7px 16px", borderRadius:20, border:`2px solid ${e==="Todos"?"#6B7280":getUserColor(e)}`, background:vistaEquipo===e?(e==="Todos"?"#6B7280":getUserColor(e)):"transparent", color:vistaEquipo===e?"#FFF":(e==="Todos"?"#6B7280":getUserColor(e)), fontWeight:700, fontSize:13, cursor:"pointer" }}>
+                {e==="Todos"?"👥 Todos":`${getUserEmoji(e)} ${e}`}
+              </button>
+            ))}
+          </div>
+          {alertasVista.length===0
+            ? <div style={{ background:"#F0FDF4",border:"1px solid #BBF7D0",borderRadius:10,padding:24,textAlign:"center",color:"#065F46",fontWeight:600 }}>✅ Sin alertas para esta vista</div>
+            : alertasVista.map(a=><RenderAlerta key={a.id} a={a}/>)
+          }
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ─── RESUMEN MENSUAL ──────────────────────────────────────────────────────────────
+function ResumenMensual({ cliente, setClientes }) {
+  const hoy = new Date();
+  const periodoActual = `${hoy.getFullYear()}${String(hoy.getMonth()+1).padStart(2,"0")}`;
+  const [periodoSel, setPeriodoSel]     = useState(periodoActual);
+  const [showCargar, setShowCargar]     = useState(false);
+  const [items, setItems]               = useState([]);
+  const [recordarDias, setRecordarDias] = useState(5);
+  const [copiados, setCopiados]         = useState({});
+  const [modalMsg,  setModalMsg]        = useState(null);
+
+  // Períodos desde enero 2026 hasta mes actual
+  const periodosDisp = [];
+  const inicio = new Date(2026, 0, 1); // enero 2026
+  for(let d=new Date(inicio); d<=hoy; d.setMonth(d.getMonth()+1)){
+    const k=`${d.getFullYear()}${String(d.getMonth()+1).padStart(2,"0")}`;
+    periodosDisp.push({key:k, label:`${MESES_LABEL[d.getMonth()]} ${d.getFullYear()}`});
+  }
+  // Orden descendente para que el más reciente aparezca primero
+  periodosDisp.reverse();
+
+  const liqExistente  = (cliente.liquidaciones||[]).find(l=>l.periodo===periodoSel);
+  const mesNum        = parseInt(periodoSel.slice(4));
+  const anioNum       = parseInt(periodoSel.slice(0,4));
+  const cuotasMes     = cliente.planPagos.filter(p=>{ if(!p.vencimiento) return false; const fv=new Date(p.vencimiento); return fv.getMonth()+1===mesNum&&fv.getFullYear()===anioNum; });
+
+  // Genera filas precargadas desde impuestosHabilitados del cliente
+  function generarItemsPrecargados() {
+    const habilitados = cliente.impuestosHabilitados || [];
+    return habilitados.map(key => {
+      const imp = IMPUESTOS_DISPONIBLES.find(i=>i.key===key);
+      return {
+        impuesto: imp ? imp.label : key,
+        resultado: "pagar",
+        importe: "",
+        vencimiento: "",
+        formaPago: key==="autonomos"?"VEP":key==="laboral"?"VEP":"VEP",
+        estadoPago: "⏳",
+      };
+    });
+  }
+
+  // Al abrir el panel de carga, precarga los impuestos habilitados o la liquidación existente
+  function abrirCargar() {
+    if(liqExistente) {
+      // Si existe liquidación, precargar sus items para editar
+      setItems(liqExistente.items.map(it=>({...it})));
+      setRecordarDias(liqExistente.recordarDiasAntes||5);
+    } else {
+      // Si no existe, generar items desde impuestos habilitados
+      setItems(generarItemsPrecargados());
+    }
+    setShowCargar(true);
+  }
+
+  function actualizarItem(idx, campo, valor) {
+    setItems(prev => prev.map((it,i) => i===idx ? {...it, [campo]:valor} : it));
+  }
+
+  function eliminarItem(idx) {
+    setItems(prev => prev.filter((_,i) => i!==idx));
+  }
+
+  function agregarItemExtra() {
+    setItems(prev=>[...prev,{ impuesto:"IVA", resultado:"pagar", importe:"", vencimiento:"", formaPago:"VEP", estadoPago:"⏳" }]);
+  }
+
+  function ciclarEstadoPago(liqId, itemIdx) {
+    const ciclo = ["⏳","✅","❌"];
+    setClientes(prev=>prev.map(c=>{
+      if(c.id!==cliente.id) return c;
+      return { ...c, liquidaciones: c.liquidaciones.map(liq=>{
+        if(liq.id!==liqId) return liq;
+        const newItems = liq.items.map((it,i)=>{
+          if(i!==itemIdx) return it;
+          const actual = it.estadoPago||"⏳";
+          const siguiente = ciclo[(ciclo.indexOf(actual)+1)%ciclo.length];
+          return {...it, estadoPago:siguiente};
+        });
+        return {...liq, items:newItems};
+      })};
+    }));
+  }
+
+  function guardarLiquidacion() {
+    // Filtrar solo los items que tienen al menos importe o vencimiento cargado
+    const itemsValidos = items.filter(it => it.importe !== "" || it.vencimiento !== "");
+    if(!itemsValidos.length) { alert("Completá al menos el importe o vencimiento de un impuesto antes de guardar."); return; }
+    const itemsFinales = itemsValidos.map(it=>({...it, importe:Number(it.importe)||0}));
+    const nueva = { id:Date.now(), periodo:periodoSel, fechaCarga:new Date().toISOString().split("T")[0], items:itemsFinales, recordarDiasAntes:recordarDias };
+    setClientes(prev=>prev.map(c=>{
+      if(c.id!==cliente.id) return c;
+      const sinEste = (c.liquidaciones||[]).filter(l=>l.periodo!==periodoSel);
+      // Actualizar posicion mensual automáticamente
+      const nuevoPeriodo = {};
+      itemsFinales.forEach(it=>{
+        const imp = IMPUESTOS_DISPONIBLES.find(i=>i.label===it.impuesto||i.key===it.impuesto);
+        if(imp) nuevoPeriodo[imp.key]="✅";
+      });
+      return { ...c, liquidaciones:[...sinEste,nueva], periodos:{...c.periodos,[periodoSel]:{...(c.periodos[periodoSel]||{}),...nuevoPeriodo}} };
+    }));
+    setItems([]); setShowCargar(false);
+  }
+
+  // ── GENERADOR DE MENSAJES ──
+  function generarMensaje(liq, esRecordatorio=false) {
+    const its = liq?.items || [];
+    const total = its.filter(i=>i.resultado==="pagar").reduce((a,i)=>a+i.importe,0) + cuotasMes.reduce((a,c)=>a+c.monto,0);
+
+    let msg = esRecordatorio
+      ? `📅 *RECORDATORIO DE VENCIMIENTOS*\n\n`
+      : `📊 *RESUMEN IMPOSITIVO — ${formatMes(periodoSel)}*\n\n`;
+
+    msg += `👤 *${cliente.nombre}*\n`;
+    if (!esRecordatorio) msg += `📅 Liquidado: ${liq?.fechaCarga || new Date().toLocaleDateString("es-AR")}\n`;
+    msg += `\n`;
+
+    if (its.length) {
+      msg += `*IMPUESTOS PRESENTADOS:*\n`;
+      its.forEach(it => {
+        msg += `\n▸ *${it.impuesto}* · ${formatMes(periodoSel)}\n`;
+        msg += `  ${it.resultado==="pagar"?"💳 A PAGAR":"✅ SALDO A FAVOR"}: *${moneda(it.importe)}*\n`;
+        msg += `  📅 Vence: ${it.vencimiento}\n`;
+        if (it.formaPago && it.formaPago!=="-") msg += `  💰 ${it.formaPago}\n`;
+      });
+    }
+
+    if (cuotasMes.length) {
+      msg += `\n*CUOTAS QUE VENCEN ESTE MES:*\n`;
+      cuotasMes.forEach(c => {
+        msg += `▸ ${c.concepto} — Cuota ${c.nroCuota}/${c.cantCuotas}: *${moneda(c.monto)}*\n`;
+        msg += `  📅 Vence: ${c.vencimiento}\n`;
+      });
+    }
+
+    if (total > 0) msg += `\n💵 *TOTAL A PAGAR ESTE MES: ${moneda(total)}*\n`;
+    msg += `\nCualquier consulta, estamos a disposición. Saludos! 🤝`;
+    return msg;
+  }
+
+  function copiar(key, liq, esRecordatorio=false) {
+    const msg = generarMensaje(liq, esRecordatorio);
+    setModalMsg({ texto: msg, titulo: esRecordatorio ? "💬 Recordatorio para el cliente" : "💬 Resumen WhatsApp" });
+  }
+
+  function generarPDF(liq) {
+    const its = liq?.items||[];
+    const total = its.filter(i=>i.resultado==="pagar").reduce((a,i)=>a+i.importe,0)+cuotasMes.reduce((a,c)=>a+c.monto,0);
+    const contenido = `RESUMEN IMPOSITIVO
+${cliente.nombre} - ${formatMes(periodoSel)}
+Generado: ${new Date().toLocaleDateString("es-AR")}
+${"=".repeat(50)}
+
+${its.length ? `IMPUESTOS PRESENTADOS:
+${its.map(it=>`- ${it.impuesto} (${formatMes(periodoSel)})
+  ${it.resultado==="pagar"?"A PAGAR":"SALDO A FAVOR"}: ${moneda(it.importe)}
+  Vence: ${it.vencimiento}
+  Forma de pago: ${it.formaPago||"-"}`).join("\n\n")}` : ""}
+
+${cuotasMes.length ? `${"=".repeat(50)}
+CUOTAS QUE VENCEN ESTE MES:
+${cuotasMes.map(c=>`- ${c.concepto} - Cuota ${c.nroCuota}/${c.cantCuotas}: ${moneda(c.monto)} - Vence: ${c.vencimiento}`).join("\n")}` : ""}
+
+${"=".repeat(50)}
+${total>0 ? `TOTAL A PAGAR ESTE MES: ${moneda(total)}` : ""}
+
+Estudio Contable - GestiónPro`;
+
+    const blob = new Blob([contenido], { type: "text/plain;charset=utf-8" });
+    const url  = URL.createObjectURL(blob);
+    const a    = document.createElement("a");
+    a.href     = url;
+    a.download = `Resumen_${cliente.nombre.replace(/\s+/g,"_")}_${periodoSel}.txt`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  }
+
+  return (
+    <div>
+      {/* Modal mensaje WhatsApp */}
+      {modalMsg&&(
+        <div style={{ position:"fixed",inset:0,background:"rgba(0,0,0,0.5)",display:"flex",alignItems:"center",justifyContent:"center",zIndex:400 }}>
+          <div style={{ background:"#FFF",borderRadius:12,padding:28,width:500,maxHeight:"80vh",display:"flex",flexDirection:"column",gap:14 }}>
+            <div style={{ display:"flex",justifyContent:"space-between",alignItems:"center" }}>
+              <h3 style={{ margin:0,fontSize:16,color:"#1C2833" }}>{modalMsg.titulo}</h3>
+              <button onClick={()=>setModalMsg(null)} style={{ background:"none",border:"none",cursor:"pointer",fontSize:18,color:"#9CA3AF" }}>✕</button>
+            </div>
+            <p style={{ margin:0,fontSize:12,color:"#6B7280" }}>Hacé clic en el área de texto, seleccioná todo (Ctrl+A) y copiá (Ctrl+C). Luego pegalo en WhatsApp.</p>
+            <textarea readOnly value={modalMsg.texto} onFocus={e=>e.target.select()} style={{ ...iSt,width:"100%",minHeight:260,resize:"vertical",boxSizing:"border-box",fontSize:12,fontFamily:"monospace",lineHeight:1.6 }}/>
+            <div style={{ display:"flex",gap:10 }}>
+              <button onClick={()=>{ navigator.clipboard?.writeText(modalMsg.texto).catch(()=>{}); setModalMsg(null); }} style={bPrim}>📋 Copiar y cerrar</button>
+              <button onClick={()=>setModalMsg(null)} style={bSec}>Cerrar</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:16, flexWrap:"wrap", gap:10 }}>
+        <h3 style={{ margin:0, fontSize:16 }}>Resumen mensual</h3>
+        <div style={{ display:"flex", gap:10, alignItems:"center" }}>
+          <select value={periodoSel} onChange={e=>setPeriodoSel(e.target.value)} style={sSt}>{periodosDisp.map(p=><option key={p.key} value={p.key}>{p.label}</option>)}</select>
+          <button onClick={abrirCargar} style={bPrim}>{liqExistente?"✏️ Editar liquidación":"+ Cargar liquidación"}</button>
+        </div>
+      </div>
+
+      {/* Info: impuestos habilitados del cliente */}
+      {(cliente.impuestosHabilitados||[]).length>0&&(
+        <div style={{ background:"#EFF6FF", border:"1px solid #BFDBFE", borderRadius:8, padding:"10px 14px", marginBottom:16, display:"flex", gap:8, alignItems:"center", flexWrap:"wrap" }}>
+          <span style={{ fontSize:12, color:"#1D4ED8", fontWeight:600 }}>💡 CUIT {cliente.cuit} · <span style={{background:"#FCD34D",color:"#1C2833",padding:"2px 8px",borderRadius:10,fontWeight:800}}>Term. {terminacionCuit(cliente.cuit)}</span> · Impuestos configurados:</span>
+          {(cliente.impuestosHabilitados||[]).map(key=>{
+            const imp = IMPUESTOS_DISPONIBLES.find(i=>i.key===key);
+            return imp ? <span key={key} style={{ background:"#DBEAFE", color:"#1D4ED8", borderRadius:12, padding:"2px 10px", fontSize:11, fontWeight:600 }}>{imp.icon} {imp.label}</span> : null;
+          })}
+        </div>
+      )}
+
+      {showCargar&&(
+        <div style={{ background:"#EFF6FF", border:"1px solid #BFDBFE", borderRadius:10, padding:20, marginBottom:20 }}>
+          <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:16 }}>
+            <h4 style={{ margin:0, color:"#1D4ED8" }}>Cargar liquidación — {formatMes(periodoSel)}</h4>
+            <span style={{ fontSize:12, color:"#6B7280" }}>Completá importe y vencimiento de cada impuesto</span>
+          </div>
+
+          {/* Tabla editable inline por impuesto */}
+          <div style={{ background:"#FFF", borderRadius:8, border:"1px solid #BFDBFE", overflow:"hidden", marginBottom:12 }}>
+            <table style={{ width:"100%", borderCollapse:"collapse" }}>
+              <thead>
+                <tr style={{ background:"#1C2833", color:"#F9FAFB" }}>
+                  {["Impuesto","Resultado","Importe $","Vencimiento","Forma de pago",""].map(h=>(
+                    <th key={h} style={{ padding:"9px 12px", textAlign:"left", fontSize:11, fontWeight:600 }}>{h}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {items.map((it,i)=>(
+                  <tr key={i} style={{ borderBottom:"1px solid #EFF6FF" }}>
+                    <td style={{ padding:"8px 10px", minWidth:140 }}>
+                      <select value={it.impuesto} onChange={e=>actualizarItem(i,"impuesto",e.target.value)}
+                        style={{...iSt, padding:"5px 8px", fontWeight:600}}>
+                        {IMPUESTOS_DISPONIBLES.map(imp=>(
+                          <option key={imp.key} value={imp.label}>{imp.icon} {imp.label}</option>
+                        ))}
+                      </select>
+                    </td>
+                    <td style={{ padding:"8px 10px", minWidth:120 }}>
+                      <select value={it.resultado} onChange={e=>actualizarItem(i,"resultado",e.target.value)}
+                        style={{...iSt, padding:"5px 8px", background:it.resultado==="pagar"?"#FEF2F2":"#F0FDF4", color:it.resultado==="pagar"?"#991B1B":"#065F46"}}>
+                        <option value="pagar">A pagar</option>
+                        <option value="favor">Saldo a favor</option>
+                      </select>
+                    </td>
+                    <td style={{ padding:"8px 10px", minWidth:130 }}>
+                      <input type="number" placeholder="0" value={it.importe}
+                        onChange={e=>actualizarItem(i,"importe",e.target.value)}
+                        style={{...iSt, padding:"5px 8px"}}/>
+                    </td>
+                    <td style={{ padding:"8px 10px", minWidth:140 }}>
+                      <input type="date" value={it.vencimiento}
+                        onChange={e=>actualizarItem(i,"vencimiento",e.target.value)}
+                        style={{...iSt, padding:"5px 8px"}}/>
+                    </td>
+                    <td style={{ padding:"8px 10px", minWidth:140 }}>
+                      <select value={it.formaPago} onChange={e=>actualizarItem(i,"formaPago",e.target.value)}
+                        style={{...iSt, padding:"5px 8px"}}>
+                        {["VEP","Débito automático","Transferencia","Efectivo","QR","Otro"].map(f=><option key={f}>{f}</option>)}
+                      </select>
+                    </td>
+                    <td style={{ padding:"8px 10px", textAlign:"center" }}>
+                      <button onClick={()=>eliminarItem(i)}
+                        style={{ background:"none", border:"none", cursor:"pointer", color:"#EF4444", fontSize:16 }}>✕</button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          <button onClick={agregarItemExtra} style={{...bSec, fontSize:12, marginBottom:14}}>+ Agregar otro impuesto</button>
+
+          <div style={{ display:"flex", gap:12, alignItems:"center", marginBottom:14 }}>
+            <span style={{ fontSize:13, color:"#374151" }}>Recordar al equipo</span>
+            <select value={recordarDias} onChange={e=>setRecordarDias(Number(e.target.value))} style={{...sSt,width:"auto"}}>
+              {[3,5,7,10,15,30].map(d=><option key={d} value={d}>{d} días antes</option>)}
+            </select>
+          </div>
+          <div style={{ display:"flex", gap:10 }}>
+            <button onClick={guardarLiquidacion} style={bPrim}>💾 Guardar liquidación</button>
+            <button onClick={()=>{setShowCargar(false);setItems([]);}} style={bSec}>Cancelar</button>
+          </div>
+        </div>
+      )}
+
+      {liqExistente ? (
+        <div style={{ background:"#FFF", border:"1px solid #E5E7EB", borderRadius:10, overflow:"hidden" }}>
+          {/* Header con botones */}
+          <div style={{ background:"#1C2833", color:"#F9FAFB", padding:"14px 20px", display:"flex", justifyContent:"space-between", alignItems:"center", flexWrap:"wrap", gap:10 }}>
+            <div>
+              <div style={{ fontWeight:700, fontSize:15 }}>📊 {formatMes(periodoSel)}</div>
+              <div style={{ fontSize:11, color:"#9CA3AF" }}>Cargado: {liqExistente.fechaCarga} · Alerta: {liqExistente.recordarDiasAntes||5}d antes</div>
+            </div>
+            <div style={{ display:"flex", gap:8, flexWrap:"wrap" }}>
+              <button onClick={()=>copiar("recordatorio",liqExistente,true)} style={{ background:"#1D4ED8",color:"#FFF",border:"none",borderRadius:6,padding:"8px 14px",fontSize:12,cursor:"pointer",fontFamily:"inherit",fontWeight:600 }}>
+                {copiados["recordatorio"]?"✓ Copiado!":"💬 Recordatorio cliente"}
+              </button>
+              <button onClick={()=>copiar("resumen",liqExistente,false)} style={{ background:"#25D366",color:"#FFF",border:"none",borderRadius:6,padding:"8px 14px",fontSize:12,cursor:"pointer",fontFamily:"inherit",fontWeight:600 }}>
+                {copiados["resumen"]?"✓ Copiado!":"💬 Resumen WhatsApp"}
+              </button>
+              <button onClick={()=>generarPDF(liqExistente)} style={{ background:"#DC2626",color:"#FFF",border:"none",borderRadius:6,padding:"8px 14px",fontSize:12,cursor:"pointer",fontFamily:"inherit",fontWeight:600 }}>
+                📄 Descargar PDF
+              </button>
+            </div>
+          </div>
+
+          {/* Tabla de impuestos */}
+          <table style={{ width:"100%", borderCollapse:"collapse" }}>
+            <thead><tr style={{ background:"#F9FAFB" }}>
+              {["Impuesto","Resultado","Importe","Vencimiento","Forma de pago","Pago"].map(h=><th key={h} style={{ padding:"10px 14px",textAlign:"left",fontSize:11,fontWeight:700,color:"#6B7280",letterSpacing:1 }}>{h}</th>)}
+            </tr></thead>
+            <tbody>
+              {liqExistente.items.map((it,i)=>{
+                const dias = diasHasta(it.vencimiento);
+                return (
+                  <tr key={i} style={{ borderTop:"1px solid #F3F4F6" }}>
+                    <td style={{ padding:"12px 14px",fontWeight:700,fontSize:14 }}>{it.impuesto}</td>
+                    <td style={{ padding:"12px 14px" }}><Badge label={it.resultado==="pagar"?"A PAGAR":"SALDO A FAVOR"} color={it.resultado==="pagar"?"#991B1B":"#065F46"} bg={it.resultado==="pagar"?"#FEE2E2":"#D1FAE5"}/></td>
+                    <td style={{ padding:"12px 14px",fontWeight:700,fontSize:15,color:it.resultado==="pagar"?"#DC2626":"#059669" }}>{moneda(it.importe)}</td>
+                    <td style={{ padding:"12px 14px",fontSize:13,color:dias!==null&&dias<=3?"#DC2626":"#374151",fontWeight:dias!==null&&dias<=3?700:400 }}>
+                      {it.vencimiento}{dias===0?" ⚠️ HOY":dias!==null&&dias<0?` ⚠️ Venció hace ${Math.abs(dias)}d`:dias!==null&&dias<=3?` ⚠️ en ${dias}d`:""}
+                    </td>
+                    <td style={{ padding:"12px 14px",fontSize:13,color:"#6B7280" }}>{it.formaPago}</td>
+                    <td style={{ padding:"8px 12px",textAlign:"center" }}>
+                      <button onClick={()=>ciclarEstadoPago(liqExistente.id,i)}
+                        title="Clic para cambiar estado de pago"
+                        style={{ background:it.estadoPago==="✅"?"#D1FAE5":it.estadoPago==="❌"?"#FEE2E2":"#FEF3C7", color:it.estadoPago==="✅"?"#065F46":it.estadoPago==="❌"?"#991B1B":"#92400E", border:"none", borderRadius:6, padding:"4px 10px", fontSize:16, cursor:"pointer", minWidth:36 }}>
+                        {it.estadoPago||"⏳"}
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+
+          {cuotasMes.length>0&&(
+            <div style={{ borderTop:"2px solid #F3F4F6", padding:"14px 20px" }}>
+              <div style={{ fontSize:12,fontWeight:700,color:"#6B7280",letterSpacing:1,textTransform:"uppercase",marginBottom:10 }}>Cuotas que vencen este mes</div>
+              {cuotasMes.map((c,i)=>(
+                <div key={i} style={{ display:"flex",justifyContent:"space-between",alignItems:"center",padding:"8px 0",borderBottom:i<cuotasMes.length-1?"1px solid #F3F4F6":"none" }}>
+                  <span style={{ fontSize:14,fontWeight:600 }}>{c.concepto} <span style={{ fontSize:12,color:"#9CA3AF" }}>Cuota {c.nroCuota}/{c.cantCuotas}</span></span>
+                  <div style={{ display:"flex",gap:16,alignItems:"center" }}>
+                    <span style={{ fontWeight:700,color:"#DC2626" }}>{moneda(c.monto)}</span>
+                    <span style={{ fontSize:12,color:"#6B7280" }}>{c.vencimiento}</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {(()=>{
+            const total=liqExistente.items.filter(i=>i.resultado==="pagar").reduce((a,i)=>a+i.importe,0)+cuotasMes.reduce((a,c)=>a+c.monto,0);
+            return total>0?<div style={{ background:"#1C2833",color:"#FFF",padding:"14px 20px",display:"flex",justifyContent:"space-between",alignItems:"center" }}><span style={{ fontWeight:600 }}>Total a pagar este mes</span><span style={{ fontSize:22,fontWeight:800 }}>{moneda(total)}</span></div>:null;
+          })()}
+        </div>
+      ):(
+        <div style={{ background:"#F9FAFB",border:"2px dashed #E5E7EB",borderRadius:10,padding:40,textAlign:"center" }}>
+          <div style={{ fontSize:32,marginBottom:8 }}>📋</div>
+          <div style={{ color:"#9CA3AF",fontSize:14,marginBottom:16 }}>Sin liquidación para {formatMes(periodoSel)}</div>
+          <button onClick={abrirCargar} style={bPrim}>+ Cargar liquidación</button>
+          {cuotasMes.length>0&&(
+            <div style={{ marginTop:20,background:"#FFF",border:"1px solid #E5E7EB",borderRadius:8,padding:14 }}>
+              <div style={{ fontSize:12,fontWeight:700,color:"#6B7280",marginBottom:8 }}>CUOTAS QUE VENCEN ESTE MES</div>
+              {cuotasMes.map((c,i)=>(
+                <div key={i} style={{ display:"flex",justifyContent:"space-between",fontSize:13,padding:"4px 0" }}>
+                  <span>{c.concepto} — Cuota {c.nroCuota}/{c.cantCuotas}</span>
+                  <span style={{ fontWeight:700,color:"#DC2626" }}>{moneda(c.monto)} · {c.vencimiento}</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+
+// ─── PANEL DE VENCIMIENTOS ────────────────────────────────────────────────────────
+function PanelVencimientos({ clientes, vencimientos, setVencimientos }) {
+  const hoy = new Date();
+  const periodoActual = `${hoy.getFullYear()}${String(hoy.getMonth()+1).padStart(2,"0")}`;
+  const [periodoSel, setPeriodoSel] = useState(periodoActual);
+
+  // Períodos desde enero 2026
+  const periodosDisp = [];
+  const inicio = new Date(2026,0,1);
+  for(let d=new Date(inicio); d<=new Date(hoy.getFullYear(),hoy.getMonth()+2,1); d.setMonth(d.getMonth()+1)){
+    const k=`${d.getFullYear()}${String(d.getMonth()+1).padStart(2,"0")}`;
+    periodosDisp.push({key:k, label:`${MESES_LABEL[d.getMonth()]} ${d.getFullYear()}`});
+  }
+  periodosDisp.reverse();
+
+  // Impuestos que tienen tabla de terminaciones
+  const impuestosConTabla = IMPUESTOS_DISPONIBLES.filter(i=>["iva","iibb","convenio","autonomos","municipalidad"].includes(i.key));
+  const terminaciones = ["0","1","2","3","4","5","6","7","8","9"];
+
+  // Obtener tabla del período seleccionado (mergeando default + edits)
+  const tablaBase = VENCIMIENTOS_DEFAULT[periodoSel] || {};
+  const tablaEdit = vencimientos[periodoSel] || {};
+
+  function getFecha(impKey, term) {
+    return tablaEdit[impKey]?.[term] ?? tablaBase[impKey]?.[term] ?? "";
+  }
+
+  function setFecha(impKey, term, valor) {
+    setVencimientos(prev => ({
+      ...prev,
+      [periodoSel]: {
+        ...(prev[periodoSel] || {}),
+        [impKey]: {
+          ...(tablaBase[impKey] || {}),
+          ...(prev[periodoSel]?.[impKey] || {}),
+          [term]: valor,
+        }
+      }
+    }));
+  }
+
+  // Clientes con sus vencimientos del período seleccionado
+  const clientesConVenc = clientes.map(c => {
+    const term = terminacionCuit(c.cuit);
+    const habilitados = (c.impuestosHabilitados||[]).filter(k=>impuestosConTabla.find(i=>i.key===k));
+    const vencsList = habilitados.map(k=>{
+      const fecha = getFecha(k,term);
+      const imp = IMPUESTOS_DISPONIBLES.find(i=>i.key===k);
+      const dias = fecha ? diasHasta(fecha) : null;
+      return { key:k, label:imp?.label||k, icon:imp?.icon||"", fecha, dias };
+    }).filter(v=>v.fecha);
+    return { ...c, term, vencsList };
+  }).filter(c=>c.vencsList.length>0);
+
+  return (
+    <div style={{ padding:28 }}>
+      <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:20, flexWrap:"wrap", gap:12 }}>
+        <div>
+          <h2 style={{ margin:0, fontSize:20, color:"#1C2833" }}>📆 Vencimientos de presentación</h2>
+          <div style={{ fontSize:13, color:"#6B7280", marginTop:4 }}>Fechas según terminación de CUIT · Editables por mes</div>
+        </div>
+        <select value={periodoSel} onChange={e=>setPeriodoSel(e.target.value)} style={sSt}>
+          {periodosDisp.map(p=><option key={p.key} value={p.key}>{p.label}</option>)}
+        </select>
+      </div>
+
+      {/* TABLA DE CONFIGURACIÓN */}
+      <div style={{ background:"#FFF", border:"1px solid #E5E7EB", borderRadius:10, overflow:"auto", marginBottom:24 }}>
+        <div style={{ background:"#1C2833", color:"#FFF", padding:"12px 16px", display:"flex", justifyContent:"space-between", alignItems:"center" }}>
+          <span style={{ fontWeight:700, fontSize:14 }}>Configuración — {periodosDisp.find(p=>p.key===periodoSel)?.label}</span>
+          <span style={{ fontSize:12, color:"#9CA3AF" }}>Hacé clic en cualquier fecha para editarla</span>
+        </div>
+        <table style={{ width:"100%", borderCollapse:"collapse", minWidth:700 }}>
+          <thead>
+            <tr style={{ background:"#F9FAFB" }}>
+              <th style={{ padding:"10px 14px", textAlign:"left", fontSize:12, fontWeight:700, color:"#6B7280", minWidth:160 }}>Impuesto</th>
+              {terminaciones.map(t=>(
+                <th key={t} style={{ padding:"10px 10px", textAlign:"center", fontSize:12, fontWeight:700, color:"#6B7280" }}>Term. {t}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {impuestosConTabla.map((imp,ri)=>(
+              <tr key={imp.key} style={{ borderTop:"1px solid #F3F4F6", background:ri%2===0?"#FAFAFA":"#FFF" }}>
+                <td style={{ padding:"10px 14px", fontWeight:600, fontSize:13 }}>{imp.icon} {imp.label}</td>
+                {terminaciones.map(term=>{
+                  const fecha = getFecha(imp.key, term);
+                  const dias = fecha ? diasHasta(fecha) : null;
+                  const urgente = dias!==null && dias<=5 && dias>=0;
+                  const vencido = dias!==null && dias<0;
+                  return (
+                    <td key={term} style={{ padding:"6px 8px", textAlign:"center" }}>
+                      <input
+                        type="date"
+                        value={fecha}
+                        onChange={e=>setFecha(imp.key, term, e.target.value)}
+                        style={{
+                          border:"1px solid #E5E7EB", borderRadius:4, padding:"3px 6px",
+                          fontSize:11, width:110, textAlign:"center",
+                          background: vencido?"#FEE2E2":urgente?"#FEF3C7":"#FFF",
+                          color: vencido?"#991B1B":urgente?"#92400E":"#374151",
+                          fontWeight: (urgente||vencido)?700:400,
+                        }}
+                      />
+                    </td>
+                  );
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      {/* CLIENTES Y SUS VENCIMIENTOS */}
+      <h3 style={{ margin:"0 0 14px", fontSize:16, color:"#1C2833" }}>
+        Vencimientos por cliente — {periodosDisp.find(p=>p.key===periodoSel)?.label}
+      </h3>
+      {clientesConVenc.length===0
+        ? <div style={{ background:"#F9FAFB", border:"1px dashed #E5E7EB", borderRadius:10, padding:32, textAlign:"center", color:"#9CA3AF" }}>
+            No hay clientes con impuestos configurados para este período
+          </div>
+        : <div style={{ display:"grid", gridTemplateColumns:"repeat(auto-fill,minmax(300px,1fr))", gap:14 }}>
+            {clientesConVenc.map(c=>(
+              <div key={c.id} style={{ background:"#FFF", border:"1px solid #E5E7EB", borderRadius:10, overflow:"hidden" }}>
+                <div style={{ background:"#1C2833", color:"#FFF", padding:"10px 14px", display:"flex", justifyContent:"space-between", alignItems:"center" }}>
+                  <div>
+                    <div style={{ fontWeight:700, fontSize:13 }}>{c.nombre}</div>
+                    <div style={{ fontSize:11, color:"#9CA3AF" }}>
+                      CUIT {c.cuit} · <span style={{background:"#FCD34D",color:"#1C2833",padding:"1px 6px",borderRadius:4,fontWeight:700}}>Term. {c.term}</span> · Enc: {c.encargado}
+                    </div>
+                  </div>
+                  <div style={{ display:"flex", alignItems:"center", gap:6 }}>
+                    <Avatar nombre={c.encargado} size={26}/>
+                  </div>
+                </div>
+                <div style={{ padding:"10px 14px" }}>
+                  {c.vencsList.map(v=>{
+                    const urgente = v.dias!==null && v.dias<=5 && v.dias>=0;
+                    const vencido = v.dias!==null && v.dias<0;
+                    const hoy_ = v.dias===0;
+                    return (
+                      <div key={v.key} style={{
+                        display:"flex", justifyContent:"space-between", alignItems:"center",
+                        padding:"7px 0", borderBottom:"1px solid #F3F4F6",
+                      }}>
+                        <span style={{ fontSize:13 }}>{v.icon} {v.label}</span>
+                        <div style={{ display:"flex", gap:8, alignItems:"center" }}>
+                          <span style={{ fontSize:12, color:vencido?"#991B1B":urgente?"#92400E":"#6B7280", fontWeight:(urgente||vencido)?700:400 }}>
+                            {v.fecha}
+                          </span>
+                          {hoy_ && <span style={{ background:"#FEE2E2",color:"#991B1B",borderRadius:10,padding:"1px 8px",fontSize:10,fontWeight:700 }}>HOY</span>}
+                          {urgente && !hoy_ && <span style={{ background:"#FEF3C7",color:"#92400E",borderRadius:10,padding:"1px 8px",fontSize:10,fontWeight:700 }}>en {v.dias}d</span>}
+                          {vencido && <span style={{ background:"#FEE2E2",color:"#991B1B",borderRadius:10,padding:"1px 8px",fontSize:10,fontWeight:700 }}>Venció</span>}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
+          </div>
+      }
+    </div>
+  );
+}
+
+// ─── AGENDA SEMANAL CON DRAG & DROP ───────────────────────────────────────────────
+function AgendaSemanal({ clientes, setClientes, tareasInternas, setTareasInternas, usuarioActual, vencimientos={} }) {
+  const [semanaOffset, setSemanaOffset]     = useState(0);
+  const [colaborador, setColaborador]       = useState(usuarioActual);
+  const [showAsignar, setShowAsignar]       = useState(false);
+  const [showInterna, setShowInterna]       = useState(false);
+  const [asignacion, setAsignacion]         = useState({ clienteId:"", tareaId:"", dia:"Lunes", hora:"09:00", duracion:"60" });
+  const [nuevaInterna, setNuevaInterna]     = useState({ titulo:"", encargado:usuarioActual, dia:"Lunes", hora:"09:00", tiempoEstimado:60, color:"#7C3AED" });
+  const [dragOver, setDragOver]             = useState(null);
+  const dragItem = useRef(null);
+  const lunes = getLunes(semanaOffset);
+
+  // Tareas agendadas del colaborador en esta semana
+  const agendaClientes = [];
+  clientes.forEach(c => c.tareas.forEach(t => {
+    if (t.agendado && t.encargado===colaborador && t.agendado.semanaOffset===semanaOffset)
+      agendaClientes.push({...t, clienteNombre:c.nombre, clienteId:c.id, _tipo:"cliente"});
+  }));
+  const agendaInternas = tareasInternas.filter(t=>(t.encargado===colaborador||t.encargado==="Todos")&&t.semanaOffset===semanaOffset).map(t=>({...t,_tipo:"interna"}));
+  const todaAgenda = [...agendaClientes,...agendaInternas];
+
+  // Tareas SIN agendar del colaborador
+  const sinAgendar = [];
+  clientes.forEach(c => c.tareas.forEach(t => {
+    if (t.encargado===colaborador && t.estado!=="Finalizado" && !t.agendado)
+      sinAgendar.push({...t, clienteNombre:c.nombre, clienteId:c.id, _tipo:"cliente"});
+  }));
+
+  // Horas ocupadas por día
+  const horasPorDia = {};
+  DIAS_SEMANA.forEach(d => {
+    horasPorDia[d] = Math.round(todaAgenda.filter(t=>(t.agendado?.dia||t.dia)===d).reduce((a,t)=>a+(t.agendado?.duracion||t.tiempoEstimado||60),0)/60*10)/10;
+  });
+
+  function asignarTarea() {
+    if(!asignacion.clienteId||!asignacion.tareaId) return;
+    setClientes(prev=>prev.map(c=>c.id!==parseInt(asignacion.clienteId)?c:{...c,tareas:c.tareas.map(t=>t.id!==parseInt(asignacion.tareaId)?t:{...t,agendado:{dia:asignacion.dia,hora:asignacion.hora,duracion:parseInt(asignacion.duracion),semanaOffset}})}));
+    setShowAsignar(false);
+  }
+  function desagendar(clienteId,tareaId) {
+    setClientes(prev=>prev.map(c=>c.id!==clienteId?c:{...c,tareas:c.tareas.map(t=>t.id!==tareaId?t:{...t,agendado:null})}));
+  }
+  function agregarInterna() {
+    if(!nuevaInterna.titulo) return;
+    setTareasInternas(prev=>[...prev,{...nuevaInterna,id:Date.now(),semanaOffset}]);
+    setShowInterna(false);
+    setNuevaInterna({titulo:"",encargado:usuarioActual,dia:"Lunes",hora:"09:00",tiempoEstimado:60,color:"#7C3AED"});
+  }
+  function borrarInterna(id) { setTareasInternas(prev=>prev.filter(t=>t.id!==id)); }
+
+  // ── DRAG & DROP ──
+  // Desde la lista de sin agendar → grilla
+  function onDragStartPendiente(e, tarea) {
+    dragItem.current = {...tarea, _source:"pendiente"};
+    e.dataTransfer.effectAllowed = "move";
+  }
+  // Desde la grilla → otra columna
+  function onDragStartAgendada(e, tarea) {
+    dragItem.current = {...tarea, _source:"agenda"};
+    e.dataTransfer.effectAllowed = "move";
+  }
+  function onDragOver(e, dia) { e.preventDefault(); setDragOver(dia); }
+  function onDragLeave()      { setDragOver(null); }
+  function onDrop(e, nuevoDia) {
+    e.preventDefault(); setDragOver(null);
+    const item = dragItem.current;
+    if (!item) return;
+    if (item._tipo==="cliente") {
+      if (item._source==="pendiente") {
+        // Agendar por primera vez
+        setClientes(prev=>prev.map(c=>c.id!==item.clienteId?c:{...c,tareas:c.tareas.map(t=>t.id!==item.id?t:{...t,agendado:{dia:nuevoDia,hora:"09:00",duracion:item.tiempoEstimado||60,semanaOffset}})}));
+      } else {
+        // Mover a otro día
+        setClientes(prev=>prev.map(c=>c.id!==item.clienteId?c:{...c,tareas:c.tareas.map(t=>t.id!==item.id?t:{...t,agendado:{...t.agendado,dia:nuevoDia}})}));
+      }
+    } else if (item._tipo==="interna") {
+      setTareasInternas(prev=>prev.map(t=>t.id!==item.id?t:{...t,dia:nuevoDia}));
+    }
+    dragItem.current=null;
+  }
+
+  const tareasPorDia = {};
+  DIAS_SEMANA.forEach(d=>{ tareasPorDia[d]=todaAgenda.filter(t=>(t.agendado?.dia||t.dia)===d).sort((a,b)=>(a.agendado?.hora||a.hora).localeCompare(b.agendado?.hora||b.hora)); });
+
+  // ── VENCIMIENTOS DE PRESENTACIÓN EN LA SEMANA ──
+  // Para cada día de la semana actual, colectar qué impuestos vencen para qué clientes
+  function vencimientosDeSemana() {
+    const porDia = {};
+    DIAS_SEMANA.forEach((_,idx)=>{
+      const f = new Date(lunes); f.setDate(lunes.getDate()+idx);
+      const fechaStr = `${f.getFullYear()}-${String(f.getMonth()+1).padStart(2,"0")}-${String(f.getDate()).padStart(2,"0")}`;
+      const periodo = `${f.getFullYear()}${String(f.getMonth()+1).padStart(2,"0")}`;
+      const tablaBase = VENCIMIENTOS_DEFAULT[periodo]||{};
+      const tablaEdit = vencimientos[periodo]||{};
+      const items = [];
+      clientes.forEach(c=>{
+        if(c.encargado!==colaborador) return;
+        const term = terminacionCuit(c.cuit);
+        if(!term) return;
+        (c.impuestosHabilitados||[]).forEach(impKey=>{
+          const fecha = tablaEdit[impKey]?.[term] ?? tablaBase[impKey]?.[term];
+          if(fecha===fechaStr){
+            const imp = IMPUESTOS_DISPONIBLES.find(i=>i.key===impKey);
+            items.push({ cliente:c.nombre, impuesto:imp?.label||impKey, icon:imp?.icon||"", cuit:c.cuit });
+          }
+        });
+      });
+      porDia[idx] = items;
+    });
+    return porDia;
+  }
+  const vencSemana = vencimientosDeSemana();
+
+  return (
+    <div style={{ padding:28 }}>
+      <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:18, flexWrap:"wrap", gap:12 }}>
+        <div>
+          <h2 style={{ margin:0, fontSize:20, color:"#1C2833" }}>Agenda Semanal</h2>
+          <div style={{ fontSize:13, color:"#6B7280" }}>Semana del {fechaDia(lunes,0)} al {fechaDia(lunes,4)}</div>
+        </div>
+        <div style={{ display:"flex", gap:10 }}>
+          <button onClick={()=>setSemanaOffset(s=>s-1)} style={bSec}>← Anterior</button>
+          <button onClick={()=>setSemanaOffset(0)} style={bSec}>Hoy</button>
+          <button onClick={()=>setSemanaOffset(s=>s+1)} style={bSec}>Siguiente →</button>
+        </div>
+      </div>
+
+      {/* Selector colaborador */}
+      <div style={{ display:"flex", gap:8, marginBottom:20, flexWrap:"wrap", alignItems:"center" }}>
+        <span style={{ fontSize:13, color:"#6B7280", fontWeight:600 }}>Agenda de:</span>
+        {EQUIPO.map(e=>(
+          <button key={e} onClick={()=>setColaborador(e)} style={{ padding:"7px 16px", borderRadius:20, border:`2px solid ${getUserColor(e)}`, background:colaborador===e?getUserColor(e):"transparent", color:colaborador===e?"#FFF":getUserColor(e), fontWeight:700, fontSize:13, cursor:"pointer" }}>
+            {getUserEmoji(e)} {e}
+          </button>
+        ))}
+        <div style={{ marginLeft:"auto", display:"flex", gap:8 }}>
+          <button onClick={()=>setShowInterna(true)} style={{...bSec,background:"#F5F3FF",borderColor:"#7C3AED",color:"#7C3AED",fontWeight:700}}>📌 Tarea interna</button>
+          <button onClick={()=>setShowAsignar(true)} style={bPrim}>+ Asignar tarea</button>
+        </div>
+      </div>
+
+      {/* Tareas sin agendar — arrastrables */}
+      {sinAgendar.length>0&&(
+        <div style={{ background:"#FFFBEB", border:"1px solid #FCD34D", borderRadius:10, padding:"14px 18px", marginBottom:18 }}>
+          <div style={{ fontSize:12, fontWeight:700, color:"#92400E", marginBottom:10 }}>⏳ Tareas de {colaborador} sin agendar — arrastrá a un día</div>
+          <div style={{ display:"flex", gap:10, flexWrap:"wrap" }}>
+            {sinAgendar.map(t=>(
+              <div key={`${t.clienteId}-${t.id}`} draggable onDragStart={e=>onDragStartPendiente(e,t)}
+                style={{ background:"#FEF3C7", border:"1px solid #F59E0B", borderRadius:8, padding:"8px 12px", cursor:"grab", display:"flex", gap:8, alignItems:"center" }}>
+                <span style={{ fontSize:12, fontWeight:700, color:"#92400E" }}>☰ {t.clienteNombre} · {t.tema}</span>
+                {t.tiempoEstimado&&<span style={{ fontSize:11, color:"#92400E" }}>({t.tiempoEstimado}min)</span>}
+              </div>
+            ))}
+          </div>
+          <div style={{ fontSize:11, color:"#9CA3AF", marginTop:8 }}>💡 Arrastrá las tareas directamente a un día del calendario</div>
+        </div>
+      )}
+
+      {/* Modales */}
+      {showAsignar&&(
+        <div style={{ position:"fixed",inset:0,background:"rgba(0,0,0,0.4)",display:"flex",alignItems:"center",justifyContent:"center",zIndex:200 }}>
+          <div style={{ background:"#FFF",borderRadius:12,padding:28,width:420 }}>
+            <h3 style={{ margin:"0 0 18px" }}>Asignar tarea a agenda</h3>
+            <div style={{ display:"flex",flexDirection:"column",gap:12 }}>
+              <select value={asignacion.clienteId} onChange={e=>setAsignacion(p=>({...p,clienteId:e.target.value,tareaId:""}))} style={iSt}><option value="">Cliente *</option>{clientes.map(c=><option key={c.id} value={c.id}>{c.nombre}</option>)}</select>
+              {asignacion.clienteId&&<select value={asignacion.tareaId} onChange={e=>setAsignacion(p=>({...p,tareaId:e.target.value}))} style={iSt}><option value="">Tarea *</option>{clientes.find(c=>c.id===parseInt(asignacion.clienteId))?.tareas.filter(t=>t.estado!=="Finalizado").map(t=><option key={t.id} value={t.id}>{t.tema} · {t.subtema} {t.tiempoEstimado?`(${t.tiempoEstimado}min)`:""}</option>)}</select>}
+              <div style={{ display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:10 }}>
+                <select value={asignacion.dia} onChange={e=>setAsignacion(p=>({...p,dia:e.target.value}))} style={iSt}>{DIAS_SEMANA.map(d=><option key={d}>{d}</option>)}</select>
+                <select value={asignacion.hora} onChange={e=>setAsignacion(p=>({...p,hora:e.target.value}))} style={iSt}>{HORAS.map(h=><option key={h}>{h}</option>)}</select>
+                <select value={asignacion.duracion} onChange={e=>setAsignacion(p=>({...p,duracion:e.target.value}))} style={iSt}>{["30","45","60","90","120","180"].map(d=><option key={d} value={d}>{d}min</option>)}</select>
+              </div>
+            </div>
+            <div style={{ display:"flex",gap:10,marginTop:18 }}><button onClick={asignarTarea} style={bPrim}>Asignar</button><button onClick={()=>setShowAsignar(false)} style={bSec}>Cancelar</button></div>
+          </div>
+        </div>
+      )}
+
+      {showInterna&&(
+        <div style={{ position:"fixed",inset:0,background:"rgba(0,0,0,0.4)",display:"flex",alignItems:"center",justifyContent:"center",zIndex:200 }}>
+          <div style={{ background:"#FFF",borderRadius:12,padding:28,width:420 }}>
+            <h3 style={{ margin:"0 0 18px" }}>📌 Nueva tarea interna</h3>
+            <div style={{ display:"flex",flexDirection:"column",gap:12 }}>
+              <input placeholder="Título (ej: Meet de equipo, Reunión socias...) *" value={nuevaInterna.titulo} onChange={e=>setNuevaInterna(p=>({...p,titulo:e.target.value}))} style={iSt}/>
+              <select value={nuevaInterna.encargado} onChange={e=>setNuevaInterna(p=>({...p,encargado:e.target.value}))} style={iSt}><option value="Todos">Todo el equipo</option>{EQUIPO.map(e=><option key={e}>{e}</option>)}</select>
+              <div style={{ display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:10 }}>
+                <select value={nuevaInterna.dia} onChange={e=>setNuevaInterna(p=>({...p,dia:e.target.value}))} style={iSt}>{DIAS_SEMANA.map(d=><option key={d}>{d}</option>)}</select>
+                <select value={nuevaInterna.hora} onChange={e=>setNuevaInterna(p=>({...p,hora:e.target.value}))} style={iSt}>{HORAS.map(h=><option key={h}>{h}</option>)}</select>
+                <select value={nuevaInterna.tiempoEstimado} onChange={e=>setNuevaInterna(p=>({...p,tiempoEstimado:Number(e.target.value)}))} style={iSt}>{[30,45,60,90,120].map(d=><option key={d} value={d}>{d}min</option>)}</select>
+              </div>
+              <div style={{ display:"flex",gap:10,alignItems:"center" }}>
+                <span style={{ fontSize:13,color:"#374151" }}>Color:</span>
+                {["#7C3AED","#DB2777","#0891B2","#16A34A","#D97706","#DC2626"].map(c=>(
+                  <div key={c} onClick={()=>setNuevaInterna(p=>({...p,color:c}))} style={{ width:26,height:26,borderRadius:"50%",background:c,cursor:"pointer",border:nuevaInterna.color===c?"3px solid #1C2833":"3px solid transparent",transition:"transform 0.1s",transform:nuevaInterna.color===c?"scale(1.2)":"scale(1)" }}/>
+                ))}
+              </div>
+            </div>
+            <div style={{ display:"flex",gap:10,marginTop:18 }}><button onClick={agregarInterna} style={bPrim}>Agregar</button><button onClick={()=>setShowInterna(false)} style={bSec}>Cancelar</button></div>
+          </div>
+        </div>
+      )}
+
+      {/* Grilla semanal */}
+      <div style={{ display:"grid", gridTemplateColumns:"repeat(5,1fr)", gap:12 }}>
+        {DIAS_SEMANA.map((dia,idx)=>(
+          <div key={dia}
+            onDragOver={e=>onDragOver(e,dia)}
+            onDragLeave={onDragLeave}
+            onDrop={e=>onDrop(e,dia)}
+            style={{ background:dragOver===dia?"#EFF6FF":"#FFF", borderRadius:10, border:dragOver===dia?"2px solid #3B82F6":"1px solid #E5E7EB", overflow:"hidden", minHeight:280, transition:"all 0.15s" }}>
+            <div style={{ background:"#1C2833", color:"#F9FAFB", padding:"10px 14px" }}>
+              <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center" }}>
+                <span style={{ fontWeight:700, fontSize:13 }}>{dia}</span>
+                <span style={{ fontSize:11, color:"#9CA3AF" }}>{fechaDia(lunes,idx)}</span>
+              </div>
+              <div style={{ fontSize:10, marginTop:2, color:horasPorDia[dia]>=6?"#EF4444":horasPorDia[dia]>=4?"#FCD34D":"#6B7280" }}>
+                {horasPorDia[dia]}h {horasPorDia[dia]>=6?"⚠️ Cargado":"cargadas"}
+              </div>
+            </div>
+            <div style={{ padding:10, display:"flex", flexDirection:"column", gap:8 }}>
+              {/* Vencimientos de presentación del día */}
+              {(vencSemana[idx]||[]).map((v,vi)=>(
+                <div key={`venc-${vi}`} style={{ background:"#EDE9FE", border:"1px solid #7C3AED", borderLeft:"4px solid #7C3AED", borderRadius:8, padding:"6px 10px" }}>
+                  <div style={{ fontSize:10, color:"#7C3AED", fontWeight:700, marginBottom:1 }}>📆 VENCE HOY</div>
+                  <div style={{ fontSize:11, fontWeight:700, color:"#3C1A78" }}>{v.cliente}</div>
+                  <div style={{ fontSize:10, color:"#6B7280" }}>{v.icon} {v.impuesto}</div>
+                </div>
+              ))}
+              {tareasPorDia[dia].length===0&&(vencSemana[idx]||[]).length===0&&(
+                <div style={{ textAlign:"center", color:dragOver===dia?"#3B82F6":"#D1D5DB", fontSize:12, marginTop:24, fontStyle:"italic" }}>
+                  {dragOver===dia?"Soltá acá ↓":"Sin tareas"}
+                </div>
+              )}
+              {tareasPorDia[dia].map(t=>{
+                const esInt = t._tipo==="interna";
+                const bColor = esInt ? t.color : (COL[t.prioridad]?.border||"#E5E7EB");
+                const bgColor = esInt ? `${t.color}18` : (COL[t.prioridad]?.bg||"#F9FAFB");
+                return (
+                  <div key={`${t._tipo}-${t.id}`}
+                    draggable onDragStart={e=>onDragStartAgendada(e,t)}
+                    style={{ background:bgColor, border:`1px solid ${bColor}`, borderLeft:`4px solid ${bColor}`, borderRadius:8, padding:"8px 10px", position:"relative", cursor:"grab" }}>
+                    <div style={{ fontSize:10, color:"#6B7280", marginBottom:2 }}>{t.agendado?.hora||t.hora} · {t.agendado?.duracion||t.tiempoEstimado||60}min</div>
+                    {esInt
+                      ? <><div style={{ fontSize:12,fontWeight:700,color:t.color }}>📌 {t.titulo}</div><div style={{ fontSize:10,color:"#9CA3AF" }}>{t.encargado==="Todos"?"Todo el equipo":t.encargado}</div></>
+                      : <><div style={{ fontSize:12,fontWeight:700,color:"#1C2833" }}>{t.clienteNombre}</div><div style={{ fontSize:11,color:"#4B5563" }}>{t.tema}{t.subtema?` · ${t.subtema}`:""}</div></>
+                    }
+                    <button onClick={()=>esInt?borrarInterna(t.id):desagendar(t.clienteId,t.id)} style={{ position:"absolute",top:6,right:6,background:"none",border:"none",cursor:"pointer",color:"#9CA3AF",fontSize:12,lineHeight:1 }}>✕</button>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// ─── POSICIÓN MENSUAL EDITABLE ────────────────────────────────────────────────────
+const ESTADOS_CELDA = ["⏳","✅","❌","-"];
+const ESTADOS_CELDA_LABEL = { "✅":"Presentado", "⏳":"Pendiente", "❌":"Adeuda", "-":"No aplica" };
+const ESTADOS_CELDA_COL = { "✅":"#065F46", "⏳":"#92400E", "❌":"#991B1B", "-":"#9CA3AF" };
+const ESTADOS_CELDA_BG  = { "✅":"#D1FAE5", "⏳":"#FEF3C7", "❌":"#FEE2E2", "-":"#F3F4F6" };
+
+function PosicionMensual({ cliente, setClientes }) {
+  const hoy = new Date();
+  const [showAgregarPeriodo, setShowAgregarPeriodo] = useState(false);
+  const [periodoNuevo, setPeriodoNuevo] = useState("");
+
+  // Columnas dinámicas según las obligaciones del cliente
+  const columnas = [
+    { key:"autonomos",   label:"Autónomos",   mostrar: cliente.autonomos==="Sí" },
+    { key:"iva",         label:"IVA",          mostrar: cliente.tratamientoIVA && cliente.tratamientoIVA!=="-" },
+    { key:"iibb",        label:"IIBB",         mostrar: cliente.tratamientoIIBB && cliente.tratamientoIIBB!=="-" },
+    { key:"convenio",    label:"Conv. Multi.", mostrar: cliente.tratamientoIIBB?.toLowerCase().includes("convenio")||cliente.tratamientoIIBB?.toLowerCase().includes("multilateral") },
+    { key:"municipalidad",label:"Municipalidad",mostrar: cliente.municipalidad==="Sí" },
+    { key:"laboral",     label:"Laboral",      mostrar: cliente.laboral==="Sí" },
+    { key:"contabilidad",label:"Contabilidad", mostrar: true },
+  ].filter(c=>c.mostrar);
+
+  // Generar períodos automáticamente: últimos 12 meses + mes actual
+  function generarPeriodosDefault() {
+    const periodos = {};
+    for (let i = 11; i >= 0; i--) {
+      const d = new Date(hoy.getFullYear(), hoy.getMonth() - i, 1);
+      const key = `${d.getFullYear()}${String(d.getMonth()+1).padStart(2,"0")}`;
+      if (!cliente.periodos[key]) {
+        periodos[key] = {};
+        columnas.forEach(c => { periodos[key][c.key] = "⏳"; });
+      }
+    }
+    return periodos;
+  }
+
+  // Periodos combinados: los existentes + los que faltan de los últimos 12 meses
+  const periodosBase = { ...generarPeriodosDefault(), ...cliente.periodos };
+  // Ordenar cronológicamente
+  const periodosOrdenados = Object.keys(periodosBase).sort();
+
+  function ciclarEstado(periodo, col) {
+    const actual = periodosBase[periodo]?.[col] || "⏳";
+    const idx = ESTADOS_CELDA.indexOf(actual);
+    const siguiente = ESTADOS_CELDA[(idx + 1) % ESTADOS_CELDA.length];
+    setClientes(prev => prev.map(c => {
+      if (c.id !== cliente.id) return c;
+      return {
+        ...c,
+        periodos: {
+          ...c.periodos,
+          [periodo]: { ...(c.periodos[periodo] || {}), [col]: siguiente }
+        }
+      };
+    }));
+  }
+
+  function agregarPeriodo() {
+    if (!periodoNuevo || periodoNuevo.length !== 7) return;
+    const [anio, mes] = periodoNuevo.split("-");
+    const key = `${anio}${mes}`;
+    const nuevoPeriodo = {};
+    columnas.forEach(c => { nuevoPeriodo[c.key] = "⏳"; });
+    setClientes(prev => prev.map(c => {
+      if (c.id !== cliente.id) return c;
+      return { ...c, periodos: { ...c.periodos, [key]: nuevoPeriodo } };
+    }));
+    setShowAgregarPeriodo(false);
+    setPeriodoNuevo("");
+  }
+
+  function marcarTodoMes(periodo, estado) {
+    const nuevoPeriodo = {};
+    columnas.forEach(c => { nuevoPeriodo[c.key] = estado; });
+    setClientes(prev => prev.map(c => {
+      if (c.id !== cliente.id) return c;
+      return { ...c, periodos: { ...c.periodos, [periodo]: { ...(c.periodos[periodo]||{}), ...nuevoPeriodo } } };
+    }));
+  }
+
+  const CeldaEstado = ({ periodo, col }) => {
+    const val = periodosBase[periodo]?.[col] || "⏳";
+    return (
+      <td style={{ padding:"8px 12px", textAlign:"center" }}>
+        <button
+          onClick={() => ciclarEstado(periodo, col)}
+          title={`${ESTADOS_CELDA_LABEL[val]} — clic para cambiar`}
+          style={{
+            background: ESTADOS_CELDA_BG[val],
+            color: ESTADOS_CELDA_COL[val],
+            border: `1px solid ${ESTADOS_CELDA_BG[val]}`,
+            borderRadius: 6,
+            padding: "3px 10px",
+            fontSize: 16,
+            cursor: "pointer",
+            minWidth: 36,
+            transition: "transform 0.1s",
+          }}
+          onMouseEnter={e=>e.currentTarget.style.transform="scale(1.2)"}
+          onMouseLeave={e=>e.currentTarget.style.transform="scale(1)"}
+        >{val}</button>
+      </td>
+    );
+  };
+
+  return (
+    <div>
+      <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:12, flexWrap:"wrap", gap:10 }}>
+        <div>
+          <h3 style={{ margin:0, fontSize:16 }}>Posición mensual</h3>
+          <div style={{ fontSize:12, color:"#6B7280", marginTop:4 }}>Hacé clic en cada celda para cambiar el estado</div>
+        </div>
+        <button onClick={()=>setShowAgregarPeriodo(!showAgregarPeriodo)} style={bSec}>+ Agregar período</button>
+      </div>
+
+      {/* Leyenda */}
+      <div style={{ display:"flex", gap:12, marginBottom:16, flexWrap:"wrap" }}>
+        {Object.entries(ESTADOS_CELDA_LABEL).map(([k,v])=>(
+          <span key={k} style={{ display:"flex", alignItems:"center", gap:4, fontSize:12 }}>
+            <span style={{ background:ESTADOS_CELDA_BG[k], color:ESTADOS_CELDA_COL[k], borderRadius:4, padding:"1px 8px", fontSize:14 }}>{k}</span>
+            <span style={{ color:"#6B7280" }}>{v}</span>
+          </span>
+        ))}
+        <span style={{ fontSize:12, color:"#9CA3AF" }}>· Columnas según obligaciones del cliente</span>
+      </div>
+
+      {showAgregarPeriodo && (
+        <div style={{ background:"#EFF6FF", border:"1px solid #BFDBFE", borderRadius:8, padding:14, marginBottom:16, display:"flex", gap:10, alignItems:"center" }}>
+          <input type="month" value={periodoNuevo} onChange={e=>setPeriodoNuevo(e.target.value)} style={iSt}/>
+          <button onClick={agregarPeriodo} style={bPrim}>Agregar</button>
+          <button onClick={()=>setShowAgregarPeriodo(false)} style={bSec}>Cancelar</button>
+        </div>
+      )}
+
+      <div style={{ background:"#FFF", borderRadius:10, border:"1px solid #E5E7EB", overflow:"auto" }}>
+        <table style={{ width:"100%", borderCollapse:"collapse", minWidth: 400 }}>
+          <thead>
+            <tr style={{ background:"#1C2833", color:"#F9FAFB" }}>
+              <th style={{ padding:"11px 16px", textAlign:"left", fontSize:12, fontWeight:600 }}>Período</th>
+              {columnas.map(c=><th key={c.key} style={{ padding:"11px 12px", textAlign:"center", fontSize:11, fontWeight:600 }}>{c.label}</th>)}
+              <th style={{ padding:"11px 12px", textAlign:"center", fontSize:11, fontWeight:600 }}>Marcar todo</th>
+            </tr>
+          </thead>
+          <tbody>
+            {periodosOrdenados.length===0 && (
+              <tr><td colSpan={columnas.length+2} style={{ padding:24, textAlign:"center", color:"#9CA3AF" }}>Sin períodos cargados</td></tr>
+            )}
+            {periodosOrdenados.map((p,i)=>{
+              const esActual = p === `${hoy.getFullYear()}${String(hoy.getMonth()+1).padStart(2,"0")}`;
+              return (
+                <tr key={p} style={{ borderBottom:"1px solid #F3F4F6", background:esActual?"#EFF6FF":i%2===0?"#FAFAFA":"#FFF" }}>
+                  <td style={{ padding:"10px 16px", fontWeight:esActual?700:600, fontSize:13, whiteSpace:"nowrap", color:esActual?"#1D4ED8":"#1C2833" }}>
+                    {formatPeriodo(p)}{esActual&&<span style={{ fontSize:10, marginLeft:6, background:"#DBEAFE", color:"#1D4ED8", borderRadius:10, padding:"1px 6px" }}>actual</span>}
+                  </td>
+                  {columnas.map(c=><CeldaEstado key={c.key} periodo={p} col={c.key}/>)}
+                  <td style={{ padding:"8px 12px", textAlign:"center" }}>
+                    <div style={{ display:"flex", gap:4, justifyContent:"center" }}>
+                      <button onClick={()=>marcarTodoMes(p,"✅")} title="Marcar todo presentado" style={{ background:"#D1FAE5", color:"#065F46", border:"none", borderRadius:4, padding:"3px 8px", fontSize:12, cursor:"pointer" }}>✅ Todo</button>
+                      <button onClick={()=>marcarTodoMes(p,"⏳")} title="Marcar todo pendiente" style={{ background:"#FEF3C7", color:"#92400E", border:"none", borderRadius:4, padding:"3px 8px", fontSize:12, cursor:"pointer" }}>⏳</button>
+                    </div>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+// ─── FICHA CLIENTE ────────────────────────────────────────────────────────────────
+function FichaCliente({ cliente, clientes, setClientes, onVolver, usuarioActual }) {
+  const [tab, setTab]           = useState("resumen");
+  const [editando, setEditando] = useState(false);
+  const [form, setForm]         = useState({...cliente});
+  const [showTarea, setShowTarea]       = useState(false);
+  const [notaNueva, setNotaNueva]       = useState("");
+  const [showPlanPago, setShowPlanPago] = useState(false);
+  const [nuevoPlan, setNuevoPlan]       = useState({concepto:"",cantCuotas:1,monto:"",primerVenc:""});
+  const [showBorrar, setShowBorrar] = useState(false);
+  const [nuevaTarea, setNuevaTarea] = useState({ tema:"IVA",subtema:"DDJJ",encargado:"Lau",prioridad:"Media",estado:"Pendiente",fechaInicio:"",fechaFin:"",descripcion:"",alerta:false,tiempoEstimado:60 });
+
+  const clienteActual = clientes.find(c=>c.id===cliente.id)||cliente;
+  const tareasActivas    = clienteActual.tareas.filter(t=>t.estado!=="Finalizado");
+  const tareasFinalizadas= clienteActual.tareas.filter(t=>t.estado==="Finalizado");
+  const colPeriodo   = ["autonomos","iva","iibb","municipalidad","laboral","contabilidad"];
+  const labelPeriodo = ["Autónomos","IVA","IIBB","Municipalidad","Laboral","Contabilidad"];
+
+  function guardarCambios()    { setClientes(prev=>prev.map(c=>c.id===cliente.id?{...c,...form}:c)); setEditando(false); }
+  function borrarCliente()     { setClientes(prev=>prev.filter(c=>c.id!==cliente.id)); onVolver(); }
+  function agregarTarea()      {
+    if(!nuevaTarea.fechaFin) return;
+    setClientes(prev=>prev.map(c=>c.id===cliente.id?{...c,tareas:[...c.tareas,{...nuevaTarea,id:Date.now(),agendado:null}]}:c));
+    setShowTarea(false);
+    setNuevaTarea({tema:"IVA",subtema:"DDJJ",encargado:"Lau",prioridad:"Media",estado:"Pendiente",fechaInicio:"",fechaFin:"",descripcion:"",alerta:false,tiempoEstimado:60});
+  }
+  function cambiarEstadoTarea(tareaId,nuevoEstado) {
+    setClientes(prev=>prev.map(c=>c.id!==cliente.id?c:{...c,tareas:c.tareas.map(t=>t.id!==tareaId?t:{...t,estado:nuevoEstado})}));
+  }
+
+  const tabs=[{key:"resumen",label:"📊 Resumen"},{key:"tareas",label:"📋 Tareas"},{key:"posicion",label:"📅 Posición"},{key:"proyeccion",label:"📈 Proyección"},{key:"planpagos",label:"💳 Plan de Pagos"},{key:"datos",label:"ℹ️ Datos"},{key:"notas",label:"📝 Notas"}];
+
+  return (
+    <div style={{ display:"flex",flexDirection:"column",height:"100%" }}>
+      {/* Header */}
+      <div style={{ background:"#FFF",borderBottom:"1px solid #E5E7EB",padding:"20px 28px 0" }}>
+        <div style={{ display:"flex",gap:12,alignItems:"center",marginBottom:12 }}>
+          <button onClick={onVolver} style={{ background:"none",border:"none",cursor:"pointer",color:"#6B7280",fontSize:13,padding:0 }}>← Volver</button>
+          <span style={{ color:"#D1D5DB" }}>|</span>
+          <Badge label={clienteActual.condicionFiscal} color="#1D4ED8" bg="#DBEAFE"/>
+          {clienteActual.adeuda>0&&<Badge label={`Debe ${moneda(clienteActual.adeuda)}`} color="#991B1B" bg="#FEE2E2"/>}
+          {/* Botón borrar solo para socias */}
+          {esSocia(usuarioActual)&&(
+            <button onClick={()=>setShowBorrar(true)} style={{ marginLeft:"auto",background:"#FEE2E2",color:"#991B1B",border:"1px solid #FCA5A5",borderRadius:6,padding:"5px 12px",fontSize:12,cursor:"pointer" }}>
+              🗑️ Borrar cliente
+            </button>
+          )}
+        </div>
+        <div style={{ display:"flex",justifyContent:"space-between",alignItems:"flex-start" }}>
+          <div>
+            <h2 style={{ margin:0,fontSize:24,color:"#1C2833" }}>{clienteActual.nombre}</h2>
+            <div style={{ fontSize:13,color:"#6B7280",marginTop:4,display:"flex",gap:10,alignItems:"center" }}>
+              <Avatar nombre={clienteActual.encargado} size={20}/>
+              Encargado: <b style={{ color:getUserColor(clienteActual.encargado) }}>{clienteActual.encargado}</b>
+              {clienteActual.supervisor&&<> · Supervisor: <b>{clienteActual.supervisor}</b></>}
+            </div>
+          </div>
+          <div style={{ background:"#F9FAFB",border:"1px solid #E5E7EB",borderRadius:8,padding:"8px 16px",textAlign:"center" }}>
+            <div style={{ fontSize:22,fontWeight:800,color:tareasActivas.length>0?"#EF4444":"#10B981" }}>{tareasActivas.length}</div>
+            <div style={{ fontSize:10,color:"#9CA3AF" }}>Pendientes</div>
+          </div>
+        </div>
+        <div style={{ display:"flex",gap:0,marginTop:16,overflowX:"auto" }}>
+          {tabs.map(t=><button key={t.key} onClick={()=>setTab(t.key)} style={{ padding:"10px 14px",border:"none",background:"transparent",cursor:"pointer",borderBottom:tab===t.key?"2px solid #1D4ED8":"2px solid transparent",color:tab===t.key?"#1D4ED8":"#6B7280",fontSize:12,fontWeight:tab===t.key?700:400,whiteSpace:"nowrap" }}>{t.label}</button>)}
+        </div>
+      </div>
+
+      {showBorrar&&(
+        <div style={{ position:"fixed",inset:0,background:"rgba(0,0,0,0.5)",display:"flex",alignItems:"center",justifyContent:"center",zIndex:300 }}>
+          <div style={{ background:"#FFF",borderRadius:12,padding:32,width:380,textAlign:"center" }}>
+            <div style={{ fontSize:40,marginBottom:12 }}>⚠️</div>
+            <h3 style={{ margin:"0 0 8px",color:"#1C2833" }}>¿Borrar cliente?</h3>
+            <p style={{ color:"#6B7280",fontSize:14,marginBottom:24 }}>Se eliminará <b>{clienteActual.nombre}</b> con todas sus tareas y liquidaciones. No se puede deshacer.</p>
+            <div style={{ display:"flex",gap:10,justifyContent:"center" }}>
+              <button onClick={borrarCliente} style={{...bPrim,background:"#DC2626"}}>Sí, borrar</button>
+              <button onClick={()=>setShowBorrar(false)} style={bSec}>Cancelar</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal: Nuevo plan de pagos */}
+      {showPlanPago&&(
+        <div style={{ position:"fixed",inset:0,background:"rgba(0,0,0,0.5)",display:"flex",alignItems:"center",justifyContent:"center",zIndex:300 }}>
+          <div style={{ background:"#FFF",borderRadius:12,padding:28,width:480 }}>
+            <h3 style={{ margin:"0 0 16px",fontSize:18 }}>Nuevo plan de pagos</h3>
+            <div style={{ marginBottom:12 }}><label style={{ fontSize:12,fontWeight:700,color:"#6B7280",display:"block",marginBottom:4 }}>Concepto</label>
+              <input value={nuevoPlan.concepto} onChange={e=>setNuevoPlan(p=>({...p,concepto:e.target.value}))} placeholder="Ej: Plan AFIP, Deuda IIBB..." style={iSt}/></div>
+            <div style={{ display:"grid",gridTemplateColumns:"1fr 1fr",gap:10,marginBottom:12 }}>
+              <div><label style={{ fontSize:12,fontWeight:700,color:"#6B7280",display:"block",marginBottom:4 }}>Cantidad cuotas</label>
+                <input type="number" value={nuevoPlan.cantCuotas} onChange={e=>setNuevoPlan(p=>({...p,cantCuotas:Number(e.target.value)}))} min={1} style={iSt}/></div>
+              <div><label style={{ fontSize:12,fontWeight:700,color:"#6B7280",display:"block",marginBottom:4 }}>Monto por cuota</label>
+                <input type="number" value={nuevoPlan.monto} onChange={e=>setNuevoPlan(p=>({...p,monto:e.target.value}))} placeholder="0" style={iSt}/></div>
+            </div>
+            <div style={{ marginBottom:16 }}><label style={{ fontSize:12,fontWeight:700,color:"#6B7280",display:"block",marginBottom:4 }}>Primera cuota vence</label>
+              <input type="date" value={nuevoPlan.primerVenc} onChange={e=>setNuevoPlan(p=>({...p,primerVenc:e.target.value}))} style={iSt}/></div>
+            <div style={{ display:"flex",gap:10 }}>
+              <button onClick={()=>{
+                if(!nuevoPlan.concepto||!nuevoPlan.monto||!nuevoPlan.primerVenc) return;
+                const cuotas=[];
+                for(let i=0;i<nuevoPlan.cantCuotas;i++){
+                  const f=new Date(nuevoPlan.primerVenc);f.setMonth(f.getMonth()+i);
+                  cuotas.push({id:Date.now()+i,concepto:nuevoPlan.concepto,nroCuota:i+1,cantCuotas:nuevoPlan.cantCuotas,monto:Number(nuevoPlan.monto),vencimiento:f.toISOString().split("T")[0]});
+                }
+                setClientes(prev=>prev.map(c=>c.id===cliente.id?{...c,planPagos:[...c.planPagos,...cuotas]}:c));
+                setShowPlanPago(false);
+                setNuevoPlan({concepto:"",cantCuotas:1,monto:"",primerVenc:""});
+              }} style={bPrim}>Crear plan</button>
+              <button onClick={()=>{setShowPlanPago(false);setNuevoPlan({concepto:"",cantCuotas:1,monto:"",primerVenc:""});}} style={bSec}>Cancelar</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Contenido tabs */}
+      <div style={{ flex:1,overflowY:"auto",padding:28 }}>
+        {tab==="resumen"&&<ResumenMensual cliente={clienteActual} setClientes={setClientes}/>}
+
+        {tab==="tareas"&&(
+          <div>
+            <div style={{ display:"flex",justifyContent:"space-between",marginBottom:16 }}>
+              <h3 style={{ margin:0,fontSize:16 }}>Tareas</h3>
+              <button onClick={()=>setShowTarea(true)} style={bPrim}>+ Agregar</button>
+            </div>
+            {showTarea&&(
+              <div style={{ background:"#EFF6FF",border:"1px solid #BFDBFE",borderRadius:10,padding:18,marginBottom:18 }}>
+                <div style={{ display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:10 }}>
+                  <select value={nuevaTarea.tema}     onChange={e=>setNuevaTarea(p=>({...p,tema:e.target.value}))}     style={iSt}>{TEMAS.map(t=><option key={t}>{t}</option>)}</select>
+                  <select value={nuevaTarea.subtema}  onChange={e=>setNuevaTarea(p=>({...p,subtema:e.target.value}))}  style={iSt}>{SUBTEMAS.map(s=><option key={s}>{s}</option>)}</select>
+                  <select value={nuevaTarea.encargado}onChange={e=>setNuevaTarea(p=>({...p,encargado:e.target.value}))}style={iSt}>{EQUIPO.map(e=><option key={e}>{e}</option>)}</select>
+                  <select value={nuevaTarea.prioridad}onChange={e=>setNuevaTarea(p=>({...p,prioridad:e.target.value}))}style={iSt}>{PRIORIDADES.map(p=><option key={p}>{p}</option>)}</select>
+                  <input type="date" value={nuevaTarea.fechaFin} onChange={e=>setNuevaTarea(p=>({...p,fechaFin:e.target.value}))} style={iSt}/>
+                  <select value={nuevaTarea.tiempoEstimado} onChange={e=>setNuevaTarea(p=>({...p,tiempoEstimado:Number(e.target.value)}))} style={iSt}>{[15,30,45,60,90,120,180].map(t=><option key={t} value={t}>{t} min</option>)}</select>
+                </div>
+                <input placeholder="Descripción..." value={nuevaTarea.descripcion} onChange={e=>setNuevaTarea(p=>({...p,descripcion:e.target.value}))} style={{...iSt,width:"100%",marginTop:10,boxSizing:"border-box"}}/>
+                <div style={{ display:"flex",alignItems:"center",gap:6,marginTop:10 }}><input type="checkbox" checked={nuevaTarea.alerta} onChange={e=>setNuevaTarea(p=>({...p,alerta:e.target.checked}))}/><label style={{ fontSize:13 }}>🔔 Activar alerta</label></div>
+                <div style={{ display:"flex",gap:10,marginTop:12 }}><button onClick={agregarTarea} style={bPrim}>Guardar</button><button onClick={()=>setShowTarea(false)} style={bSec}>Cancelar</button></div>
+              </div>
+            )}
+            {["Urgente","Alta","Media","Baja"].map(prio=>{
+              const items=tareasActivas.filter(t=>t.prioridad===prio);
+              if(!items.length) return null;
+              return <div key={prio} style={{ marginBottom:20 }}>
+                <div style={{ fontSize:11,fontWeight:700,letterSpacing:2,color:COL[prio].text,marginBottom:8,textTransform:"uppercase" }}>● {prio}</div>
+                {items.map(t=>{
+                  const dias=diasHasta(t.fechaFin);
+                  return <div key={t.id} style={{ background:"#FFF",border:`1px solid ${COL[prio].border}`,borderLeft:`4px solid ${COL[prio].border}`,borderRadius:8,padding:"12px 16px",marginBottom:8,display:"flex",gap:12,alignItems:"flex-start" }}>
+                    <div style={{ flex:1 }}>
+                      <div style={{ fontWeight:700,fontSize:14 }}>{t.tema}{t.subtema?` · ${t.subtema}`:""}</div>
+                      {t.descripcion&&<div style={{ fontSize:12,color:"#4B5563",marginTop:2 }}>{t.descripcion}</div>}
+                      <div style={{ fontSize:11,color:"#9CA3AF",marginTop:4,display:"flex",gap:10,alignItems:"center",flexWrap:"wrap" }}>
+                        <Avatar nombre={t.encargado} size={16}/> {t.encargado}
+                        {t.tiempoEstimado&&<span>⏱ {t.tiempoEstimado}min</span>}
+                        {t.fechaFin&&<span style={{ color:dias!==null&&dias<=3?"#DC2626":"#9CA3AF",fontWeight:dias!==null&&dias<=3?700:400 }}>📅 {t.fechaFin}{dias===0?" ⚠️ HOY":dias!==null&&dias<0?` ⚠️ Venció hace ${Math.abs(dias)}d`:dias!==null&&dias<=3?` ⚠️ en ${dias}d`:""}</span>}
+                        {t.agendado&&<Badge label={`📅 ${t.agendado.dia} ${t.agendado.hora}`} color="#065F46" bg="#D1FAE5" size={10}/>}
+                      </div>
+                    </div>
+                    <select value={t.estado} onChange={e=>cambiarEstadoTarea(t.id,e.target.value)} style={{ padding:"5px 8px",borderRadius:6,border:"1px solid #E5E7EB",background:ESTADO_COL[t.estado]?.bg,color:ESTADO_COL[t.estado]?.text,fontSize:12,cursor:"pointer" }}>{ESTADOS.map(s=><option key={s}>{s}</option>)}</select>
+                  </div>;
+                })}
+              </div>;
+            })}
+            {tareasFinalizadas.length>0&&<details><summary style={{ fontSize:13,color:"#6B7280",cursor:"pointer" }}>Ver {tareasFinalizadas.length} finalizada(s)</summary>{tareasFinalizadas.map(t=><div key={t.id} style={{ opacity:0.6,fontSize:13,color:"#6B7280",textDecoration:"line-through",padding:"6px 0" }}>{t.tema} · {t.descripcion}</div>)}</details>}
+          </div>
+        )}
+
+        {tab==="posicion"&&(
+          <PosicionMensual cliente={clienteActual} setClientes={setClientes}/>
+        )}
+
+        {tab==="proyeccion"&&(
+          <div>
+            <h3 style={{ margin:"0 0 16px",fontSize:16 }}>Proyección Ganancias</h3>
+            <div style={{ display:"grid",gridTemplateColumns:"1fr 1fr",gap:12,maxWidth:600 }}>
+              {[{label:"Ingresos Netos",key:"ingresoNeto",color:"#059669"},{label:"Egresos Netos",key:"egresoNeto",color:"#DC2626"},{label:"IIBB",key:"iibb",color:"#6B7280"},{label:"Municipalidad",key:"municipalidad",color:"#6B7280"},{label:"Sueldos",key:"sueldos",color:"#6B7280"},{label:"Ganancia Neta",key:"gananciaNeta",color:"#1D4ED8",bold:true},{label:"Alícuota 35%",key:"alicuota35",color:"#7C3AED",bold:true}].map(f=>(
+                <div key={f.key} style={{ background:"#FFF",border:"1px solid #E5E7EB",borderRadius:8,padding:"14px 18px" }}>
+                  <div style={{ fontSize:11,color:"#9CA3AF",marginBottom:4 }}>{f.label}</div>
+                  <div style={{ fontSize:f.bold?22:18,fontWeight:f.bold?800:600,color:f.color }}>{moneda(clienteActual.proyeccion?.[f.key]||0)}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {tab==="planpagos"&&(
+          <div>
+            <div style={{ display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:16 }}>
+              <h3 style={{ margin:0,fontSize:16 }}>Plan de Pagos</h3>
+              <button onClick={()=>setShowPlanPago(true)} style={bPrim}>+ Nuevo plan de pagos</button>
+            </div>
+            {clienteActual.planPagos.length===0?<div style={{ color:"#9CA3AF" }}>Sin plan de pagos cargados.</div>:
+            <div style={{ background:"#FFF",borderRadius:10,border:"1px solid #E5E7EB",overflow:"hidden" }}>
+              <table style={{ width:"100%",borderCollapse:"collapse" }}>
+                <thead><tr style={{ background:"#1C2833",color:"#F9FAFB" }}>{["Concepto","Nº Cuota","Total","Monto","Vencimiento"].map(h=><th key={h} style={{ padding:"10px 14px",textAlign:"left",fontSize:12 }}>{h}</th>)}</tr></thead>
+                <tbody>{clienteActual.planPagos.map((p,i)=><tr key={i} style={{ borderBottom:"1px solid #F3F4F6" }}>
+                  <td style={{ padding:"10px 14px",fontSize:13 }}>{p.concepto}</td>
+                  <td style={{ padding:"10px 14px",fontSize:13 }}>{p.nroCuota}</td>
+                  <td style={{ padding:"10px 14px",fontSize:13 }}>{p.cantCuotas}</td>
+                  <td style={{ padding:"10px 14px",fontSize:13,fontWeight:600,color:"#DC2626" }}>{moneda(p.monto)}</td>
+                  <td style={{ padding:"10px 14px",fontSize:13,color:diasHasta(p.vencimiento)!==null&&diasHasta(p.vencimiento)<=3?"#DC2626":"#374151" }}>{p.vencimiento}</td>
+                </tr>)}</tbody>
+              </table>
+            </div>}
+          </div>
+        )}
+
+        {tab==="datos"&&(
+          <div>
+            <div style={{ display:"flex",justifyContent:"space-between",marginBottom:16 }}>
+              <h3 style={{ margin:0,fontSize:16 }}>Datos del cliente</h3>
+              <button onClick={()=>editando?guardarCambios():setEditando(true)} style={editando?bPrim:bSec}>{editando?"💾 Guardar":"✏️ Editar"}</button>
+            </div>
+            <div style={{ display:"grid",gridTemplateColumns:"1fr 1fr",gap:16 }}>
+              <InfoCard titulo="Identificación">
+                <CampoEditable label="Condición Fiscal"    value={form.condicionFiscal}     onChange={v=>setForm(p=>({...p,condicionFiscal:v}))}     editando={editando} opciones={CONDICIONES}/>
+                <CampoEditable label="Representante Legal" value={form.representanteLegal}   onChange={v=>setForm(p=>({...p,representanteLegal:v}))}   editando={editando}/>
+                <CampoEditable label="Cierre de ejercicio" value={form.cierreEjercicio}      onChange={v=>setForm(p=>({...p,cierreEjercicio:v}))}      editando={editando}/>
+                <CampoEditable label="Encargado"           value={form.encargado}            onChange={v=>setForm(p=>({...p,encargado:v}))}            editando={editando} opciones={EQUIPO}/>
+                <CampoEditable label="Supervisor"          value={form.supervisor}           onChange={v=>setForm(p=>({...p,supervisor:v}))}           editando={editando} opciones={EQUIPO}/>
+              </InfoCard>
+              <InfoCard titulo="Contacto">
+                <CampoEditable label="Domicilio"  value={form.domicilio}  onChange={v=>setForm(p=>({...p,domicilio:v}))}  editando={editando}/>
+                <CampoEditable label="Teléfono"   value={form.telefono}   onChange={v=>setForm(p=>({...p,telefono:v}))}   editando={editando}/>
+                <CampoEditable label="Email"      value={form.email}      onChange={v=>setForm(p=>({...p,email:v}))}      editando={editando}/>
+                <CampoEditable label="DFE ARCA"   value={form.dfeArca}    onChange={v=>setForm(p=>({...p,dfeArca:v}))}    editando={editando}/>
+                <CampoEditable label="DFE Rentas" value={form.dfeRentas}  onChange={v=>setForm(p=>({...p,dfeRentas:v}))}  editando={editando}/>
+              </InfoCard>
+              <InfoCard titulo="Tratamientos impositivos">
+                <CampoEditable label="IVA"          value={form.tratamientoIVA}  onChange={v=>setForm(p=>({...p,tratamientoIVA:v}))}  editando={editando}/>
+                <CampoEditable label="IIBB"         value={form.tratamientoIIBB} onChange={v=>setForm(p=>({...p,tratamientoIIBB:v}))} editando={editando}/>
+                <CampoEditable label="Municipalidad"value={form.municipalidad}   onChange={v=>setForm(p=>({...p,municipalidad:v}))}   editando={editando} opciones={["Sí","No"]}/>
+                <CampoEditable label="Laboral"      value={form.laboral}         onChange={v=>setForm(p=>({...p,laboral:v}))}         editando={editando} opciones={["Sí","No"]}/>
+                <CampoEditable label="Autónomos"    value={form.autonomos}       onChange={v=>setForm(p=>({...p,autonomos:v}))}       editando={editando} opciones={["Sí","No"]}/>
+                <CampoEditable label="Sicore"       value={form.sicore}          onChange={v=>setForm(p=>({...p,sicore:v}))}          editando={editando} opciones={["Sí","No"]}/>
+                <CampoEditable label="Cert. PyME"   value={form.certPyme}        onChange={v=>setForm(p=>({...p,certPyme:v}))}        editando={editando} opciones={["Sí","No"]}/>
+                <CampoEditable label="Comprobantes" value={form.comprobantes}    onChange={v=>setForm(p=>({...p,comprobantes:v}))}    editando={editando}/>
+              </InfoCard>
+              <InfoCard titulo="Gestión">
+                <CampoEditable label="Usa sistema gestión" value={form.usaSistemaGestion} onChange={v=>setForm(p=>({...p,usaSistemaGestion:v}))} editando={editando} opciones={["Sí","No"]}/>
+                <CampoEditable label="Métodos de pago"     value={form.metodosPago}       onChange={v=>setForm(p=>({...p,metodosPago:v}))}       editando={editando}/>
+                <CampoEditable label="Actividad principal" value={form.actividadPrincipal}onChange={v=>setForm(p=>({...p,actividadPrincipal:v}))}editando={editando}/>
+              </InfoCard>
+            </div>
+
+            {/* ── CHIPS DE IMPUESTOS ── */}
+            <div style={{ marginTop:20 }}>
+              <InfoCard titulo="Impuestos que liquida este cliente">
+                <div style={{ fontSize:12, color:"#6B7280", marginBottom:12 }}>
+                  Hacé clic para habilitar o deshabilitar. Se usa para precargar la liquidación mensual.
+                </div>
+                <div style={{ display:"flex", gap:10, flexWrap:"wrap", marginBottom:16 }}>
+                  {IMPUESTOS_DISPONIBLES.map(imp=>{
+                    const habilitado = (form.impuestosHabilitados||[]).includes(imp.key);
+                    return (
+                      <button key={imp.key}
+                        onClick={()=>{
+                          const actual = form.impuestosHabilitados||[];
+                          const nuevo = habilitado ? actual.filter(k=>k!==imp.key) : [...actual, imp.key];
+                          setForm(p=>({...p, impuestosHabilitados:nuevo}));
+                        }}
+                        style={{
+                          display:"flex", alignItems:"center", gap:6,
+                          padding:"6px 14px", borderRadius:20, cursor:"pointer",
+                          border:`2px solid ${habilitado?"#16A34A":"#D1D5DB"}`,
+                          background:habilitado?"#D1FAE5":"#F9FAFB",
+                          color:habilitado?"#065F46":"#9CA3AF",
+                          fontSize:13, fontWeight:habilitado?700:400,
+                          transition:"all 0.15s"
+                        }}>
+                        <span>{imp.icon}</span>
+                        <span>{imp.label}</span>
+                        {habilitado&&<span style={{ fontSize:10 }}>✓</span>}
+                      </button>
+                    );
+                  })}
+                </div>
+                <button onClick={()=>{
+                  setClientes(prev=>prev.map(c=>c.id===cliente.id?{...c,...form,impuestosHabilitados:form.impuestosHabilitados||[]}:c));
+                  setEditando(false);
+                }} style={{...bPrim, fontSize:12}}>💾 Guardar impuestos</button>
+              </InfoCard>
+            </div>
+          </div>
+        )}
+
+        {tab==="notas"&&(
+          <div>
+            <h3 style={{ margin:"0 0 16px",fontSize:16 }}>Notas y Particularidades</h3>
+            <div style={{ display:"grid",gridTemplateColumns:"1fr 1fr",gap:16 }}>
+              <div><label style={{ fontSize:12,fontWeight:700,color:"#6B7280",display:"block",marginBottom:6 }}>PARTICULARIDADES</label>
+                <textarea value={form.particularidades} onChange={e=>setForm(p=>({...p,particularidades:e.target.value}))} onBlur={()=>setClientes(prev=>prev.map(c=>c.id===cliente.id?{...c,particularidades:form.particularidades}:c))} style={{...iSt,width:"100%",minHeight:180,resize:"vertical",boxSizing:"border-box"}}/></div>
+              <div>
+                <label style={{ fontSize:12,fontWeight:700,color:"#6B7280",display:"block",marginBottom:6 }}>BLOG DE NOTAS</label>
+                <textarea value={notaNueva} onChange={e=>setNotaNueva(e.target.value)} placeholder="Escribí la nueva nota acá..." style={{...iSt,width:"100%",minHeight:80,resize:"vertical",boxSizing:"border-box",marginBottom:8}}/>
+                <button onClick={()=>{
+                  if(!notaNueva.trim()) return;
+                  const hoy=new Date();
+                  const fecha=`${String(hoy.getDate()).padStart(2,"0")}/${String(hoy.getMonth()+1).padStart(2,"0")}/${hoy.getFullYear()}`;
+                  const timestamp=`[${fecha} - ${usuarioActual}] ${notaNueva.trim()}`;
+                  const nuevoTexto=(form.blogNotas?form.blogNotas+"\n\n":"")+timestamp;
+                  setForm(p=>({...p,blogNotas:nuevoTexto}));
+                  setClientes(prev=>prev.map(c=>c.id===cliente.id?{...c,blogNotas:nuevoTexto}:c));
+                  setNotaNueva("");
+                }} style={{...bPrim,fontSize:12,width:"100%"}}>💾 Guardar nota con fecha</button>
+                {form.blogNotas&&(
+                  <div style={{ marginTop:12,background:"#F9FAFB",border:"1px solid #E5E7EB",borderRadius:8,padding:12,maxHeight:200,overflowY:"auto" }}>
+                    <div style={{ fontSize:11,fontWeight:700,color:"#6B7280",marginBottom:8 }}>HISTORIAL</div>
+                    <div style={{ fontSize:12,color:"#374151",whiteSpace:"pre-wrap",fontFamily:"monospace" }}>{form.blogNotas}</div>
+                  </div>
+                )}
+              </div>
+            </div>
+            <div style={{ fontSize:11,color:"#9CA3AF",marginTop:8 }}>Las notas se guardan con fecha y usuario automáticamente.</div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ─── LISTA DE CLIENTES ────────────────────────────────────────────────────────────
+function ListaClientes({ clientes, setClientes, onSeleccionar }) {
+  const [busqueda, setBusqueda]           = useState("");
+  const [filtroEncargado, setFiltroEncargado] = useState("Todos");
+  const [showNuevo, setShowNuevo]         = useState(false);
+  const [nuevo, setNuevo]                 = useState({ nombre:"",condicionFiscal:"Responsable Inscripto",encargado:"Lau",supervisor:"Anto",telefono:"",email:"",domicilio:"" });
+
+  const filtered = clientes.filter(c=>c.nombre.toLowerCase().includes(busqueda.toLowerCase())&&(filtroEncargado==="Todos"||c.encargado===filtroEncargado));
+
+  function crearCliente() {
+    if(!nuevo.nombre) return;
+    setClientes(prev=>[...prev,{...nuevo,id:Date.now(),altaComoCliente:new Date().toISOString().split("T")[0],dfeArca:"",dfeRentas:"",cierreEjercicio:"",actividadPrincipal:"",actividadSecundaria:"",autonomos:"No",tratamientoIVA:"",tratamientoIIBB:"",municipalidad:"No",laboral:"No",sicore:"No",certPyme:"No",comprobantes:"",metodosPago:"",usaSistemaGestion:"No",impuestosHabilitados:[],proyeccion:{ingresoNeto:0,egresoNeto:0,iibb:0,municipalidad:0,sueldos:0,gananciaNeta:0,alicuota35:0},particularidades:"",blogNotas:"",adeuda:0,periodos:{},planPagos:[],liquidaciones:[],tareas:[]}]);
+    setShowNuevo(false);
+    setNuevo({nombre:"",condicionFiscal:"Responsable Inscripto",encargado:"Lau",supervisor:"Anto",telefono:"",email:"",domicilio:""});
+  }
+
+  return (
+    <div style={{ padding:28 }}>
+      <div style={{ display:"flex",justifyContent:"space-between",marginBottom:18 }}>
+        <h2 style={{ margin:0,fontSize:20,color:"#1C2833" }}>Clientes ({clientes.length})</h2>
+        <button onClick={()=>setShowNuevo(true)} style={bPrim}>+ Nuevo cliente</button>
+      </div>
+      <div style={{ display:"flex",gap:10,marginBottom:18 }}>
+        <input placeholder="Buscar..." value={busqueda} onChange={e=>setBusqueda(e.target.value)} style={{...iSt,width:220}}/>
+        <select value={filtroEncargado} onChange={e=>setFiltroEncargado(e.target.value)} style={sSt}><option>Todos</option>{EQUIPO.map(e=><option key={e}>{e}</option>)}</select>
+      </div>
+      {showNuevo&&(
+        <div style={{ background:"#F0FDF4",border:"1px solid #BBF7D0",borderRadius:10,padding:20,marginBottom:20 }}>
+          <h4 style={{ margin:"0 0 14px",color:"#065F46" }}>Nuevo cliente</h4>
+          <div style={{ display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:10 }}>
+            <input placeholder="Nombre / Razón social *" value={nuevo.nombre}          onChange={e=>setNuevo(p=>({...p,nombre:e.target.value}))}          style={iSt}/>
+            <select value={nuevo.condicionFiscal}          onChange={e=>setNuevo(p=>({...p,condicionFiscal:e.target.value}))}  style={iSt}>{CONDICIONES.map(c=><option key={c}>{c}</option>)}</select>
+            <select value={nuevo.encargado}                onChange={e=>setNuevo(p=>({...p,encargado:e.target.value}))}        style={iSt}>{EQUIPO.map(e=><option key={e}>{e}</option>)}</select>
+            <input placeholder="Teléfono" value={nuevo.telefono} onChange={e=>setNuevo(p=>({...p,telefono:e.target.value}))} style={iSt}/>
+            <input placeholder="Email"    value={nuevo.email}    onChange={e=>setNuevo(p=>({...p,email:e.target.value}))}    style={iSt}/>
+            <input placeholder="Domicilio"value={nuevo.domicilio}onChange={e=>setNuevo(p=>({...p,domicilio:e.target.value}))}style={iSt}/>
+          </div>
+          <div style={{ display:"flex",gap:10,marginTop:14 }}><button onClick={crearCliente} style={bPrim}>Crear cliente</button><button onClick={()=>setShowNuevo(false)} style={bSec}>Cancelar</button></div>
+        </div>
+      )}
+      <div style={{ display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(280px,1fr))",gap:14 }}>
+        {filtered.map(c=>{
+          const activas=c.tareas.filter(t=>t.estado!=="Finalizado");
+          const urgentes=activas.filter(t=>t.prioridad==="Urgente"||t.prioridad==="Alta");
+          return <div key={c.id} onClick={()=>onSeleccionar(c.id)} style={{ background:"#FFF",border:"1px solid #E5E7EB",borderRadius:10,padding:18,cursor:"pointer",transition:"box-shadow 0.15s" }}
+            onMouseEnter={e=>e.currentTarget.style.boxShadow="0 4px 12px rgba(0,0,0,0.1)"}
+            onMouseLeave={e=>e.currentTarget.style.boxShadow="none"}>
+            <div style={{ display:"flex",justifyContent:"space-between",alignItems:"flex-start",marginBottom:10 }}>
+              <div><div style={{ fontWeight:700,fontSize:15,color:"#1C2833" }}>{c.nombre}</div><Badge label={c.condicionFiscal} color="#1D4ED8" bg="#DBEAFE" size={10}/></div>
+              <Avatar nombre={c.encargado}/>
+            </div>
+            <div style={{ display:"flex",gap:8,flexWrap:"wrap" }}>
+              {activas.length>0&&<Badge label={`${activas.length} pendiente${activas.length>1?"s":""}`} color="#374151" bg="#F3F4F6"/>}
+              {urgentes.length>0&&<Badge label={`${urgentes.length} urgente${urgentes.length>1?"s":""}`} color="#991B1B" bg="#FEE2E2"/>}
+              {c.adeuda>0&&<Badge label={`Debe ${moneda(c.adeuda)}`} color="#92400E" bg="#FEF3C7"/>}
+            </div>
+          </div>;
+        })}
+        {filtered.length===0&&<div style={{ gridColumn:"1/-1",textAlign:"center",color:"#9CA3AF",padding:40 }}>No se encontraron clientes</div>}
+      </div>
+    </div>
+  );
+}
+
+// ─── PANEL DE TAREAS ──────────────────────────────────────────────────────────────
+function PanelTareas({ clientes, setClientes, onIrACliente }) {
+  const [filtroEncargado,  setFiltroEncargado]  = useState("Todos");
+  const [filtroEstado,     setFiltroEstado]     = useState("Todos");
+  const [filtroPrioridad,  setFiltroPrioridad]  = useState("Todos");
+  const [busqueda,         setBusqueda]         = useState("");
+  const [showForm,         setShowForm]         = useState(false);
+  const [nuevaTarea, setNuevaTarea] = useState({ clienteId:"",tema:"IVA",subtema:"DDJJ",encargado:"Lau",prioridad:"Media",estado:"Pendiente",fechaInicio:"",fechaFin:"",descripcion:"",alerta:false,tiempoEstimado:60 });
+
+  const todas=[];
+  clientes.forEach(c=>c.tareas.forEach(t=>{ if(t.estado!=="Finalizado") todas.push({...t,clienteId:c.id,clienteNombre:c.nombre}); }));
+  const filtradas=todas.filter(t=>(filtroEncargado==="Todos"||t.encargado===filtroEncargado)&&(filtroEstado==="Todos"||t.estado===filtroEstado)&&(filtroPrioridad==="Todos"||t.prioridad===filtroPrioridad)&&(!busqueda||t.clienteNombre.toLowerCase().includes(busqueda.toLowerCase())||(t.descripcion||"").toLowerCase().includes(busqueda.toLowerCase()))).sort((a,b)=>({Urgente:0,Alta:1,Media:2,Baja:3}[a.prioridad]||3)-({Urgente:0,Alta:1,Media:2,Baja:3}[b.prioridad]||3));
+
+  function cambiarEstado(cId,tId,s){ setClientes(prev=>prev.map(c=>c.id!==cId?c:{...c,tareas:c.tareas.map(t=>t.id!==tId?t:{...t,estado:s})})); }
+  function agregarTarea(){
+    if(!nuevaTarea.clienteId||!nuevaTarea.fechaFin) return;
+    setClientes(prev=>prev.map(c=>c.id!==parseInt(nuevaTarea.clienteId)?c:{...c,tareas:[...c.tareas,{...nuevaTarea,id:Date.now()}]}));
+    setShowForm(false);
+  }
+
+  return (
+    <div style={{ padding:28 }}>
+      <div style={{ display:"flex",justifyContent:"space-between",marginBottom:18 }}>
+        <h2 style={{ margin:0,fontSize:20,color:"#1C2833" }}>Panel de Tareas</h2>
+        <button onClick={()=>setShowForm(true)} style={bPrim}>+ Nueva tarea</button>
+      </div>
+      <div style={{ display:"flex",gap:10,flexWrap:"wrap",marginBottom:18 }}>
+        <input placeholder="Buscar..." value={busqueda} onChange={e=>setBusqueda(e.target.value)} style={{...iSt,width:200}}/>
+        <select value={filtroEncargado}  onChange={e=>setFiltroEncargado(e.target.value)}  style={sSt}><option>Todos</option>{EQUIPO.map(e=><option key={e}>{e}</option>)}</select>
+        <select value={filtroEstado}     onChange={e=>setFiltroEstado(e.target.value)}     style={sSt}><option>Todos</option>{ESTADOS.map(e=><option key={e}>{e}</option>)}</select>
+        <select value={filtroPrioridad}  onChange={e=>setFiltroPrioridad(e.target.value)}  style={sSt}><option>Todos</option>{PRIORIDADES.map(p=><option key={p}>{p}</option>)}</select>
+      </div>
+      {showForm&&(
+        <div style={{ background:"#EFF6FF",border:"1px solid #BFDBFE",borderRadius:10,padding:20,marginBottom:20 }}>
+          <div style={{ display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:10 }}>
+            <select value={nuevaTarea.clienteId}     onChange={e=>setNuevaTarea(p=>({...p,clienteId:e.target.value}))}     style={iSt}><option value="">Cliente *</option>{clientes.map(c=><option key={c.id} value={c.id}>{c.nombre}</option>)}</select>
+            <select value={nuevaTarea.tema}          onChange={e=>setNuevaTarea(p=>({...p,tema:e.target.value}))}          style={iSt}>{TEMAS.map(t=><option key={t}>{t}</option>)}</select>
+            <select value={nuevaTarea.subtema}       onChange={e=>setNuevaTarea(p=>({...p,subtema:e.target.value}))}       style={iSt}>{SUBTEMAS.map(s=><option key={s}>{s}</option>)}</select>
+            <select value={nuevaTarea.encargado}     onChange={e=>setNuevaTarea(p=>({...p,encargado:e.target.value}))}     style={iSt}>{EQUIPO.map(e=><option key={e}>{e}</option>)}</select>
+            <select value={nuevaTarea.prioridad}     onChange={e=>setNuevaTarea(p=>({...p,prioridad:e.target.value}))}     style={iSt}>{PRIORIDADES.map(p=><option key={p}>{p}</option>)}</select>
+            <input type="date" value={nuevaTarea.fechaFin} onChange={e=>setNuevaTarea(p=>({...p,fechaFin:e.target.value}))} style={iSt}/>
+            <select value={nuevaTarea.tiempoEstimado} onChange={e=>setNuevaTarea(p=>({...p,tiempoEstimado:Number(e.target.value)}))} style={iSt}>{[15,30,45,60,90,120].map(t=><option key={t} value={t}>{t} min</option>)}</select>
+          </div>
+          <input placeholder="Descripción..." value={nuevaTarea.descripcion} onChange={e=>setNuevaTarea(p=>({...p,descripcion:e.target.value}))} style={{...iSt,width:"100%",marginTop:10,boxSizing:"border-box"}}/>
+          <div style={{ display:"flex",gap:10,marginTop:14 }}><button onClick={agregarTarea} style={bPrim}>Guardar</button><button onClick={()=>setShowForm(false)} style={bSec}>Cancelar</button></div>
+        </div>
+      )}
+      <div style={{ background:"#FFF",borderRadius:10,border:"1px solid #E5E7EB",overflow:"hidden" }}>
+        <table style={{ width:"100%",borderCollapse:"collapse" }}>
+          <thead><tr style={{ background:"#1C2833",color:"#F9FAFB" }}>{["Cliente","Tema","Encargado","Tiempo","Prioridad","Estado","Vence"].map(h=><th key={h} style={{ padding:"11px 14px",textAlign:"left",fontSize:11,fontWeight:700 }}>{h}</th>)}</tr></thead>
+          <tbody>
+            {filtradas.length===0&&<tr><td colSpan={7} style={{ padding:32,textAlign:"center",color:"#9CA3AF" }}>Sin tareas activas</td></tr>}
+            {filtradas.map((t,i)=>{
+              const dias=diasHasta(t.fechaFin);
+              return <tr key={`${t.clienteId}-${t.id}`} style={{ borderBottom:"1px solid #F3F4F6",background:i%2===0?"#FAFAFA":"#FFF" }}>
+                <td style={{ padding:"10px 14px" }}><button onClick={()=>onIrACliente(t.clienteId)} style={{ background:"none",border:"none",cursor:"pointer",color:"#1D4ED8",fontWeight:700,fontSize:13,padding:0,textDecoration:"underline" }}>{t.clienteNombre}</button></td>
+                <td style={{ padding:"10px 14px",fontSize:12 }}><div style={{ fontWeight:600 }}>{t.tema}</div><div style={{ color:"#9CA3AF" }}>{t.subtema}</div></td>
+                <td style={{ padding:"10px 14px" }}><div style={{ display:"flex",alignItems:"center",gap:6 }}><Avatar nombre={t.encargado} size={22}/><span style={{ fontSize:12 }}>{t.encargado}</span></div></td>
+                <td style={{ padding:"10px 14px",fontSize:12,color:"#6B7280" }}>{t.tiempoEstimado?`⏱ ${t.tiempoEstimado}min`:"-"}</td>
+                <td style={{ padding:"10px 14px" }}><Badge label={t.prioridad} color={COL[t.prioridad]?.text} bg={COL[t.prioridad]?.bg}/></td>
+                <td style={{ padding:"10px 14px" }}><select value={t.estado} onChange={e=>cambiarEstado(t.clienteId,t.id,e.target.value)} style={{ padding:"4px 8px",borderRadius:6,border:`1px solid ${ESTADO_COL[t.estado]?.text||"#CCC"}`,background:ESTADO_COL[t.estado]?.bg,color:ESTADO_COL[t.estado]?.text,fontSize:12,cursor:"pointer" }}>{ESTADOS.map(s=><option key={s}>{s}</option>)}</select></td>
+                <td style={{ padding:"10px 14px",fontSize:12,fontWeight:dias!==null&&dias<=3?700:400,color:dias!==null&&dias<=3?"#DC2626":"#374151" }}>{t.fechaFin}{dias!==null&&dias<=3&&" ⚠️"}</td>
+              </tr>;
+            })}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+// ─── APP ──────────────────────────────────────────────────────────────────────────
+export default 
+// ─── LOGIN COMPONENT ──────────────────────────────────────────────────────────
+function Login({ onLoginSuccess }) {
+  const [usuario, setUsuario] = useState('');
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
+
+  async function handleLogin(e) {
+    e.preventDefault();
+    setError('');
+    setLoading(true);
+
+    try {
+      const response = await fetch(`${API_URL}/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ usuario, password })
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        setError(data.error || 'Error al iniciar sesión');
+        setLoading(false);
+        return;
+      }
+
+      // Guardar token y usuario
+      localStorage.setItem('gestionpro_token', data.token);
+      localStorage.setItem('gestionpro_usuario', JSON.stringify(data.usuario));
+      
+      onLoginSuccess(data.usuario);
+    } catch (err) {
+      setError('Error de conexión con el servidor');
+      setLoading(false);
+    }
+  }
+
+  return (
+    <div style={{ minHeight:'100vh', display:'flex', alignItems:'center', justifyContent:'center', background:'linear-gradient(135deg, #1C2833 0%, #34495E 100%)' }}>
+      <div style={{ background:'#FFF', borderRadius:16, padding:40, width:380, boxShadow:'0 20px 60px rgba(0,0,0,0.3)' }}>
+        <div style={{ textAlign:'center', marginBottom:32 }}>
+          <h1 style={{ margin:0, fontSize:28, color:'#1C2833' }}>GestiónPro</h1>
+          <p style={{ margin:'8px 0 0', color:'#6B7280', fontSize:14 }}>Estudio Contable</p>
+        </div>
+        
+        <form onSubmit={handleLogin}>
+          <div style={{ marginBottom:20 }}>
+            <label style={{ display:'block', fontSize:13, fontWeight:600, color:'#374151', marginBottom:6 }}>Usuario</label>
+            <input 
+              type="text"
+              value={usuario}
+              onChange={e=>setUsuario(e.target.value)}
+              placeholder="Anto, Lau, Ernesto o Jesi"
+              required
+              style={{ width:'100%', padding:'10px 14px', border:'1px solid #D1D5DB', borderRadius:8, fontSize:14, boxSizing:'border-box' }}
+            />
+          </div>
+          
+          <div style={{ marginBottom:24 }}>
+            <label style={{ display:'block', fontSize:13, fontWeight:600, color:'#374151', marginBottom:6 }}>Contraseña</label>
+            <input 
+              type="password"
+              value={password}
+              onChange={e=>setPassword(e.target.value)}
+              placeholder="••••••••"
+              required
+              style={{ width:'100%', padding:'10px 14px', border:'1px solid #D1D5DB', borderRadius:8, fontSize:14, boxSizing:'border-box' }}
+            />
+          </div>
+          
+          {error && (
+            <div style={{ background:'#FEE2E2', border:'1px solid #FCA5A5', borderRadius:8, padding:'10px 14px', marginBottom:20, color:'#991B1B', fontSize:13 }}>
+              {error}
+            </div>
+          )}
+          
+          <button 
+            type="submit"
+            disabled={loading}
+            style={{ width:'100%', padding:'12px', background:'#1D4ED8', color:'#FFF', border:'none', borderRadius:8, fontSize:15, fontWeight:600, cursor:loading?'not-allowed':'pointer', opacity:loading?0.7:1 }}
+          >
+            {loading ? 'Iniciando sesión...' : 'Iniciar sesión'}
+          </button>
+        </form>
+        
+        <div style={{ marginTop:24, padding:12, background:'#F3F4F6', borderRadius:8, fontSize:12, color:'#6B7280', textAlign:'center' }}>
+          💡 Cualquier contraseña funciona por ahora (modo prueba)
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function App() {
+  const [usuarioActual,      setUsuarioActual]      = useState(null);
+  const [clientes,           setClientes]           = useState(clientesIniciales);
+  const [tareasInternas,     setTareasInternas]     = useState([{ id:1, titulo:"Meet semanal de equipo", encargado:"Todos", dia:"Lunes", hora:"09:00", tiempoEstimado:60, color:"#7C3AED", semanaOffset:0 }]);
+  const [vencimientos, setVencimientos] = useState(()=>{
+    try {
+      const saved = localStorage.getItem("gestionpro_vencimientos");
+      return saved ? JSON.parse(saved) : {};
+    } catch { return {}; }
+  });
+  // Persistir vencimientos en localStorage cada vez que cambian
+  const setVencimientosPersist = (updater) => {
+    setVencimientos(prev => {
+      const next = typeof updater === "function" ? updater(prev) : updater;
+      try { localStorage.setItem("gestionpro_vencimientos", JSON.stringify(next)); } catch {}
+      return next;
+    });
+  };
+  const [seccion,            setSeccion]            = useState("clientes");
+  const [clienteSeleccionado,setClienteSeleccionado]= useState(null);
+  // Verificar autenticación al cargar
+  useEffect(() => {
+    const token = localStorage.getItem('gestionpro_token');
+    const usuarioGuardado = localStorage.getItem('gestionpro_usuario');
+    
+    if (token && usuarioGuardado) {
+      try {
+        const usuario = JSON.parse(usuarioGuardado);
+        setUsuarioActual(usuario.usuario);
+        setAutenticado(true);
+        cargarClientes();
+      } catch (err) {
+        localStorage.removeItem('gestionpro_token');
+        localStorage.removeItem('gestionpro_usuario');
+      }
+    }
+    setLoadingAuth(false);
+  }, []);
+  
+  // Cargar clientes desde la API
+  async function cargarClientes() {
+    try {
+      const response = await fetchAPI('/clientes');
+      if (response && response.ok) {
+        const data = await response.json();
+        setClientes(data);
+      }
+    } catch (err) {
+      console.error('Error cargando clientes:', err);
+    }
+  }
+  
+  function handleLoginSuccess(usuario) {
+    setUsuarioActual(usuario.usuario);
+    setAutenticado(true);
+    cargarClientes();
+  }
+  
+  function handleLogout() {
+    localStorage.removeItem('gestionpro_token');
+    localStorage.removeItem('gestionpro_usuario');
+    setAutenticado(false);
+    setUsuarioActual(null);
+    setClientes([]);
+  }
+
+
+  if (!usuarioActual) return <PantallaLogin onLogin={setUsuarioActual}/>;
+
+  function irACliente(id) { setClienteSeleccionado(id); setSeccion("ficha"); }
+  const clienteActual = clientes.find(c=>c.id===clienteSeleccionado);
+
+  const misAlertas = clientes.reduce((acc,c)=>{
+    c.tareas.forEach(t=>{ if(t.estado!=="Finalizado"&&t.encargado===usuarioActual){ const d=diasHasta(t.fechaFin); if(d!==null&&d<=5) acc++; } });
+    (c.liquidaciones||[]).forEach(liq=>{ liq.items.forEach(it=>{ if(c.encargado===usuarioActual){ const d=diasHasta(it.vencimiento); if(d!==null&&d<=(liq.recordarDiasAntes||5)) acc++; } }); });
+    return acc;
+  }, 0);
+
+  const stats={ clientes:clientes.length, pendientes:clientes.reduce((a,c)=>a+c.tareas.filter(t=>t.estado!=="Finalizado").length,0), urgentes:clientes.reduce((a,c)=>a+c.tareas.filter(t=>(t.prioridad==="Urgente"||t.prioridad==="Alta")&&t.estado!=="Finalizado").length,0), deuda:clientes.reduce((a,c)=>a+(c.adeuda||0),0) };
+
+  const nav=[{key:"clientes",label:"👥 Clientes"},{key:"tareas",label:"📋 Tareas"},{key:"agenda",label:"📅 Agenda"},{key:"vencimientos",label:"📆 Vencimientos"},{key:"alertas",label:`🔔 Alertas${misAlertas>0?` (${misAlertas})`:""}`}];
+
+  return (
+    <div style={{ fontFamily:"'Trebuchet MS',sans-serif", background:"#F3F4F6", minHeight:"100vh", display:"flex", flexDirection:"column" }}>
+      {/* Header */}
+      <div style={{ background:"#1C2833", color:"#F9FAFB", padding:"14px 28px", display:"flex", alignItems:"center", justifyContent:"space-between", flexWrap:"wrap", gap:12 }}>
+        <div>
+          <div style={{ fontSize:10, letterSpacing:3, color:"#6B7280", textTransform:"uppercase" }}>Estudio Contable</div>
+          <div style={{ fontSize:20, fontWeight:800 }}>GestiónPro</div>
+        </div>
+        <div style={{ display:"flex", gap:24, alignItems:"center" }}>
+          {[{label:"Clientes",val:stats.clientes,col:"#F9FAFB"},{label:"Pendientes",val:stats.pendientes,col:"#F9FAFB"},{label:"Urgentes",val:stats.urgentes,col:"#EF4444"},{label:"Deuda total",val:moneda(stats.deuda),col:"#FCD34D"}].map(s=>(
+            <div key={s.label} style={{ textAlign:"center" }}><div style={{ fontSize:20,fontWeight:800,color:s.col }}>{s.val}</div><div style={{ fontSize:10,color:"#6B7280",letterSpacing:1 }}>{s.label}</div></div>
+          ))}
+          <div style={{ borderLeft:"1px solid #374151", paddingLeft:16, display:"flex", alignItems:"center", gap:10 }}>
+            <Avatar nombre={usuarioActual} size={34}/>
+            <div><div style={{ fontSize:13,fontWeight:700 }}>{usuarioActual}</div><div style={{ fontSize:10,color:"#6B7280" }}>{esSocia(usuarioActual)?"Socia":"Colaborador/a"}</div></div>
+            <button onClick={()=>{setUsuarioActual(null);setSeccion("clientes");setClienteSeleccionado(null);}} style={{ background:"rgba(255,255,255,0.1)",border:"none",color:"#9CA3AF",borderRadius:6,padding:"4px 10px",fontSize:11,cursor:"pointer" }}>Salir</button>
+          </div>
+        </div>
+      </div>
+
+      {/* Nav */}
+      <div style={{ background:"#FFF", borderBottom:"1px solid #E5E7EB", display:"flex", padding:"0 28px", overflowX:"auto" }}>
+        {nav.map(n=>(
+          <button key={n.key} onClick={()=>{setSeccion(n.key);setClienteSeleccionado(null);}} style={{ padding:"12px 20px", border:"none", background:"transparent", cursor:"pointer", borderBottom:seccion===n.key&&!clienteSeleccionado?"3px solid #1D4ED8":"3px solid transparent", color:n.key==="alertas"&&misAlertas>0?"#DC2626":seccion===n.key&&!clienteSeleccionado?"#1D4ED8":"#6B7280", fontWeight:seccion===n.key&&!clienteSeleccionado?700:400, fontSize:14, whiteSpace:"nowrap" }}>{n.label}</button>
+        ))}
+        {clienteActual&&(
+          <div style={{ display:"flex",alignItems:"center",gap:8,marginLeft:12,padding:"0 12px",borderLeft:"1px solid #E5E7EB" }}>
+            <span style={{ fontSize:13,color:"#9CA3AF" }}>Ficha:</span>
+            <span style={{ fontSize:13,fontWeight:700,color:"#1D4ED8" }}>{clienteActual.nombre}</span>
+          </div>
+        )}
+      </div>
+
+      {/* Contenido */}
+      <div style={{ flex:1, overflowY:"auto" }}>
+        {seccion==="ficha"&&clienteActual
+          ? <FichaCliente cliente={clienteActual} clientes={clientes} setClientes={setClientes} onVolver={()=>{setClienteSeleccionado(null);setSeccion("clientes");}} usuarioActual={usuarioActual}/>
+          : seccion==="tareas"  ? <PanelTareas  clientes={clientes} setClientes={setClientes} onIrACliente={irACliente}/>
+          : seccion==="agenda"  ? <AgendaSemanal clientes={clientes} setClientes={setClientes} tareasInternas={tareasInternas} setTareasInternas={setTareasInternas} usuarioActual={usuarioActual} vencimientos={vencimientos}/>
+          : seccion==="vencimientos" ? <PanelVencimientos clientes={clientes} vencimientos={vencimientos} setVencimientos={setVencimientosPersist}/>
+          : seccion==="alertas" ? <PanelAlertas  clientes={clientes} setClientes={setClientes} usuarioActual={usuarioActual} onIrACliente={irACliente} vencimientos={vencimientos}/>
+          : <ListaClientes clientes={clientes} setClientes={setClientes} onSeleccionar={irACliente}/>
+        }
+      </div>
+    </div>
+  );
+}
+
+// ─── ESTILOS BASE ─────────────────────────────────────────────────────────────────
+const iSt  = { padding:"8px 12px", border:"1px solid #D1D5DB", borderRadius:6, fontSize:13, fontFamily:"inherit", color:"#1C2833", background:"#FFF" };
+const sSt  = { ...iSt, cursor:"pointer" };
+const bPrim= { padding:"8px 18px", background:"#1C2833", color:"#FFF", border:"none", borderRadius:6, fontSize:13, cursor:"pointer", fontFamily:"inherit", fontWeight:600 };
+const bSec = { padding:"8px 16px", background:"transparent", color:"#4B5563", border:"1px solid #D1D5DB", borderRadius:6, fontSize:13, cursor:"pointer", fontFamily:"inherit" };
+
+// ─── RENDER ───────────────────────────────────────────────────────────────────────
+const root = ReactDOM.createRoot(document.getElementById('root'));
+root.render(<App />);
+  </script>
+</body>
+</html>
